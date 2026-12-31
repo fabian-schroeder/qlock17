@@ -91,17 +91,16 @@ struct Frame {
   void words(const WordList& l, Rgb c) { for (int i = 0; i < l.n; i++) word(l.w[i], c); }
 };
 
-// Ziffern 5x8, höchstes Bit = linke Spalte
-constexpr int DIGIT_ROWS = 8, DIGIT_TOP = 1;   // oben bleibt eine Zeile frei
+// Ziffern 5x7, höchstes Bit = linke Spalte
+constexpr int DIGIT_ROWS = 7, DIGIT_TOP = 1;   // oben bleibt eine Zeile frei
 constexpr uint8_t DIGITS[10][DIGIT_ROWS] = {
-  {14, 17, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 4, 14},
-  {14, 17, 1, 2, 4, 8, 16, 31},     {14, 17, 1, 6, 1, 1, 17, 14},
-  {2, 6, 10, 10, 18, 31, 2, 2},     {31, 16, 16, 30, 1, 1, 17, 14},
-  {6, 8, 16, 30, 17, 17, 17, 14},   {31, 1, 2, 2, 4, 4, 8, 8},
-  {14, 17, 17, 14, 17, 17, 17, 14}, {14, 17, 17, 17, 15, 1, 2, 12},
+  {14, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 14},     {14, 17, 1, 2, 4, 8, 31},
+  {14, 17, 1, 6, 1, 17, 14},    {2, 6, 10, 18, 31, 2, 2},    {31, 16, 30, 1, 1, 17, 14},
+  {6, 8, 16, 30, 17, 17, 14},   {31, 1, 2, 4, 8, 8, 8},      {14, 17, 17, 14, 17, 17, 14},
+  {14, 17, 17, 15, 1, 2, 12},
 };
 
-// Temperatur in den Zeilen 1 bis 8, die Wetterwörter beginnen in Zeile 10: rot = plus, weiß = null, blau = minus
+// Temperatur in den Zeilen 1 bis 7, die Wetterwörter beginnen in Zeile 10: rot = plus, weiß = null, blau = minus
 inline void drawTemperature(Frame& f, int t) {
   const Rgb c = t > 0 ? RED : t < 0 ? BLUE : WHITE;
   int v = t < 0 ? -t : t;

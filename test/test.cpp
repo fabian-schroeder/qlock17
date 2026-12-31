@@ -73,7 +73,7 @@ int main(int argc,char**argv){
   {Weather x;CHECK(!parseWeather(std::string("{\"error\":true}"),0,x));CHECK(!parseWeather(std::string("<html>"),0,x));
    CHECK(parseWeather(J(R"("temperature_2m":-0.4,"weather_code":0,"is_day":0)",dry),t20,x)&&x.temperature==0);}
   // Temperatur: rechtsbündig, kein Gradzeichen, richtige Farbe
-  for(int t=-99;t<=99;t++){Frame f;f.clear();drawTemperature(f,t);int lo=99,hi=-1;bool top=0,bot=0;for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=f.px[r][c];if(q.r||q.g||q.b){CHECK(r>=1&&r<=8);top|=r==1;bot|=r==8;lo=std::min(lo,c);hi=std::max(hi,c);CHECK((q.r>0)==(t>=0)&&(q.b>0)==(t<=0));}}
+  for(int t=-99;t<=99;t++){Frame f;f.clear();drawTemperature(f,t);int lo=99,hi=-1;bool top=0,bot=0;for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=f.px[r][c];if(q.r||q.g||q.b){CHECK(r>=1&&r<=7);top|=r==1;bot|=r==7;lo=std::min(lo,c);hi=std::max(hi,c);CHECK((q.r>0)==(t>=0)&&(q.b>0)==(t<=0));}}
     CHECK(top&&bot);CHECK(hi<=15&&hi>=14-(abs(t)%10==1));CHECK(abs(t)>9?(lo>=5&&lo<=6):lo>=11);}
   // Zeitplan
   PowerSchedule p;p.tick(21);CHECK(p.on);p.on=false;p.tick(21);CHECK(!p.on);p.on=true;p.tick(22);CHECK(!p.on);p.on=true;p.tick(23);p.tick(3);CHECK(p.on);p.tick(6);p.on=false;p.tick(7);CHECK(p.on);p.on=false;p.tick(12);CHECK(!p.on);p.tick(22);CHECK(!p.on);p.tick(7);CHECK(p.on);
