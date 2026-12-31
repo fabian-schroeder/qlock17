@@ -124,6 +124,13 @@ inline bool write(time_t t) {
 
 namespace Apds {
 constexpr uint8_t ADDR = 0x39;
+// Leert den Speicher und startet die Gestenmessung einmal von Hand. Spiegelt die Frontscheibe,
+// läuft sie weiter und der Ruhepegel wird sofort gelernt, sonst schaltet der Sensor sie ab.
+inline void clearFifo() {
+  i2cWrite(ADDR, 0xAB, 0x04);
+  i2cWrite(ADDR, 0xAB, 0x01);
+}
+
 constexpr uint8_t ENABLED = 0x4D;   // an: Strom, Näherung, Pause, Gesten
 
 // false auch dann, wenn der Sensor kurz ohne Strom war und seine Einstellungen verloren hat
@@ -142,8 +149,8 @@ inline bool begin() {
     {0x8E, 0x89},   // PPULSE: 16 us, 10 Pulse
     {0x8F, 0x08},   // CONTROL: LED 100 mA, Näherung 4x
     {0x90, 0x31},   // CONFIG2: LED-Verstärkung 300 %
-    {0xA0, 40},     // GPENTH: ab hier beginnt eine Geste
-    {0xA1, 30},     // GEXTH: darunter endet sie
+    {0xA0, 30},     // GPENTH: ab hier beginnt eine Geste
+    {0xA1, 20},     // GEXTH: darunter endet sie
     {0xA2, 0x40},   // GCONF1
     {0xA3, 0x41},   // GCONF2: Verstärkung 4x, 100 mA, 2,8 ms Pause
     {0xA4, 0}, {0xA5, 0}, {0xA7, 0}, {0xA9, 0},   // Offsets
@@ -154,10 +161,9 @@ inline bool begin() {
   };
   for (auto& s : setup)
     if (!i2cWrite(ADDR, s[0], s[1])) return false;
+  clearFifo();
   return true;
 }
-
-inline void clearFifo() { i2cWrite(ADDR, 0xAB, 0x04); }
 
 // Liest bis zu 8 Messwerte (je 4 Byte: oben, unten, links, rechts). Rückgabe: Anzahl
 inline uint8_t readFifo(uint8_t* buf) {

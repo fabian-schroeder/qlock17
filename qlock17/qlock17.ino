@@ -148,13 +148,17 @@ void updateWeather() {
 
 // ---------- Gesten ----------
 void handleGesture(Gesture g) {
+  if (g != Gesture::None || detector.finished)   // eine Zeile je Bewegung, auch wenn nichts erkannt wurde
+    Serial.printf("Geste: %s%s%s | %u ms, %d Werte, Pegel %d (Ruhe %d), x=%.1f y=%.1f\n", gestureName(g),
+                  *detector.note ? ", " : "", detector.note, unsigned(detector.duration), detector.count,
+                  detector.peak, detector.base, detector.x, detector.y);
   if (g == Gesture::None) return;
-  Serial.printf("Geste: %s (x=%d y=%d Staerke=%d)\n", gestureName(g), detector.rawX, detector.rawY,
-                detector.peak);
   if (testMode) {
     if (g != Gesture::Near)
       for (int rot = 0; rot < 360; rot += 90)
-        if (direction(detector.rawX, detector.rawY, rot) == Gesture::Left)
+        if (direction(detector.x, detector.y, rot) == Gesture::Left &&
+            direction(detector.x, detector.y, (rot + 180) % 360) == Gesture::Right &&
+            max(fabsf(detector.x), fabsf(detector.y)) == fabsf(rot % 180 ? detector.y : detector.x))
           Serial.printf("  War das von rechts nach links? Dann GESTURE_ROTATION %d\n", rot);
     return;
   }
@@ -277,7 +281,7 @@ void runTest() {
   const time_t t = time(nullptr);
   struct tm lt;
   localtime_r(&t, &lt);
-  Serial.printf("Licht %4d | DS3231 %s | Gestensensor %s | WLAN %s | %02d:%02d:%02d %s\n", lightRaw,
+  Serial.printf("Licht %4d | Gesten-Ruhepegel %d | DS3231 %s | Gestensensor %s | WLAN %s | %02d:%02d:%02d %s\n", lightRaw, detector.base,
                 rtcFound ? "ok" : "FEHLT", apdsFound ? "ok" : "FEHLT",
                 WiFi.status() == WL_CONNECTED ? "ok" : "nein", lt.tm_hour, lt.tm_min, lt.tm_sec,
                 timeValid() ? "" : "(Zeit ungueltig)");

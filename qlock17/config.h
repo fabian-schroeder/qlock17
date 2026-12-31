@@ -50,6 +50,7 @@ enum Run { WAAGERECHT, SENKRECHT };
 
 // ---------- Gesten ----------
 #define GESTURE_ROTATION   0      // 0, 90, 180, 270: Einbaulage, siehe Testmodus
-#define GESTURE_NEAR_LEVEL 80     // ab dieser Signalstärke (0-255) gilt die Hand als nah
+#define GESTURE_SWIPE_MIN  3      // Mindest-Versatz beim Wischen in Prozent, kleiner = empfindlicher
+#define GESTURE_NEAR_LEVEL 60     // ab dieser Signalstärke (0-255) gilt die Hand als nah
 #define GESTURE_HOLD_MS    500    // so lange nah halten = Annähern
 #define SWIPE_MS           400    // Dauer der Wischanimation: 17 Spalten zu je rund 24 ms

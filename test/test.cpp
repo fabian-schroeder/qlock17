@@ -104,16 +104,18 @@ int main(int argc,char**argv){
     for(int i=0;i<200;i+=15)t(g.finish(1000+ms+i));CHECK(cnt<=1);return res;};
   auto swipe=[](int a,int b){return [=](float p,int*s){float e=60+140*sinf(p*3.14159f);float k=.6f*(1-2*p);s[0]=s[1]=s[2]=s[3]=e*(1-.6f*fabsf(1-2*p)+0);s[a]=e*(1+k)*.6f;s[b]=e*(1-k)*.6f;};};
   for(int ms:{120,250,500,900}){// APDS-Konvention: steigt (L-R), geht die Hand nach rechts
-    auto a=run(ms,swipe(3,2)),b=run(ms,swipe(2,3));if(a!=direction(1,0,GESTURE_ROTATION)||b!=direction(-1,0,GESTURE_ROTATION)){printf("Wischen %d ms: %s, %s\n",ms,gestureName(a),gestureName(b));return 1;}}
+    auto a=run(ms,swipe(3,2)),b=run(ms,swipe(2,3));if(a!=direction(20,0,GESTURE_ROTATION)||b!=direction(-20,0,GESTURE_ROTATION)){printf("Wischen %d ms: %s, %s\n",ms,gestureName(a),gestureName(b));return 1;}}
   printf("wisch: %s / %s / %s\n",gestureName(run(300,swipe(3,2))),gestureName(run(300,swipe(2,3))),gestureName(run(300,swipe(0,1))));
   auto push=[](float p,int*s){for(int i=0;i<4;i++)s[i]=35+180*sinf(p*3.14159f)+i;};
   for(int ms:{800,2000,5000,20000})CHECK(run(ms,push)==Gesture::Near);
   CHECK(run(300,push)==Gesture::None);   // zu kurz
+  CHECK(direction(2,1,0)==Gesture::None);CHECK(direction(-8,10,0)==Gesture::Left);CHECK(direction(-2,10,0)==Gesture::Down);
   // Mehrere Bewegungen hintereinander: jede schaltet genau einmal um, ein kurzer Aussetzer zählt nicht
   {GestureDetector g;bool on=true;uint32_t now=1000;auto t=[&](Gesture x){if(x==Gesture::Near)on=!on;};
    auto hand=[&](int ms){for(int i=0;i<ms;i+=6,now+=6){t(g.feed(200,200,200,200,now));t(g.finish(now));}};
    auto away=[&](int ms){for(int i=0;i<ms;i+=15,now+=15)t(g.finish(now));};
-   hand(1500);CHECK(!on);away(200);hand(900);CHECK(!on);away(900);hand(700);CHECK(on);hand(8000);CHECK(on);away(900);hand(600);CHECK(!on);}
+   hand(1500);CHECK(!on);away(200);hand(900);CHECK(!on);away(900);hand(700);CHECK(on);hand(8000);CHECK(on);away(900);hand(600);CHECK(!on);
+   away(900);hand(15000);CHECK(on);away(900);hand(600);CHECK(!on);}   // auch nach sehr langem Halten
   for(int k=0;k<4;k++){int c=0;for(int r=0;r<360;r+=90)c+=direction(k==0?70:k==1?-70:5,k==2?70:k==3?-70:5,r)==Gesture::Left;CHECK(c==1);}
   if(argc>1&&std::string(argv[1])=="dump"){auto d=[](Frame&f){for(auto&r:f.px){for(auto&q:r)fprintf(stderr,"%d,%d,%d ",q.r,q.g,q.b);fprintf(stderr,"\n");}};
     Frame f;f.clear();f.words(timeWords(15,45),WHITE);d(f);Weather x;x.temperature=12;x.hint=true;for(int k=0;k<2;k++){f.clear();drawTemperature(f,23);f.words(weatherWords(x,k),WHITE);d(f);}

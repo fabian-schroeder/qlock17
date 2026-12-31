@@ -21,6 +21,7 @@ Seriellen Monitor mit 115200 Baud öffnen und `t` senden (`n` beendet den Test).
 
 1. **Startecke:** Von vorne schauen. Die Ecke mit der roten LED ist `FIRST_LED_CORNER`. Laufen Rot, Grün und Blau nebeneinander, ist `FIRST_RUN` `WAAGERECHT`, übereinander `SENKRECHT`. Die gelbe LED muss direkt neben dem Ende der weißen Reihe liegen, sonst ist `SERPENTINE` `false`.
 2. **Gesten:** Von rechts nach links wischen. Der Monitor nennt den passenden Wert für `GESTURE_ROTATION`.
+   Nach jeder Bewegung erscheint eine Zeile mit Ergebnis oder Grund, Dauer, Pegel und Ruhepegel. Ein hoher Ruhepegel heißt, dass die Frontscheibe das Licht des Sensors zurückwirft.
 3. **Sensoren:** Steht dort `FEHLT`, prüft der Testmodus alle 10 Sekunden die Leitungen und listet gefundene Adressen auf. Erwartet werden `0x68` (DS3231) und `0x39` (Gestensensor).
 4. **Licht:** Sensor abdecken und anleuchten, die Werte bei `LIGHT_RAW_DARK` und `LIGHT_RAW_BRIGHT` eintragen.
 
@@ -40,5 +41,7 @@ Werte in `config.h` ändern und noch einmal hochladen.
 
 ## Prüfungen am Rechner
 `g++ -std=gnu++17 -I<ArduinoJson>/src test/test.cpp -o t && ./t`
+
+`g++ -std=gnu++17 test/gesture_sim.cpp -o g && ./g` simuliert Handbewegungen für die Gestenerkennung.
 
 Wetterdaten: [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0)
