@@ -147,14 +147,13 @@ void handleGesture(Gesture g) {
   Serial.printf("Geste: %s (x=%d y=%d Staerke=%d)\n", gestureName(g), detector.rawX, detector.rawY,
                 detector.peak);
   if (testMode) {
-    if (g != Gesture::Near && g != Gesture::Far)
+    if (g != Gesture::Near)
       for (int rot = 0; rot < 360; rot += 90)
         if (direction(detector.rawX, detector.rawY, rot) == Gesture::Left)
           Serial.printf("  War das von rechts nach links? Dann GESTURE_ROTATION %d\n", rot);
     return;
   }
-  if (g == Gesture::Near) power.on = false;
-  if (g == Gesture::Far) power.on = true;
+  if (g == Gesture::Near) power.on = !power.on;   // gilt bis zum nächsten Schaltpunkt
   const bool toWeather = g == Gesture::Left, toTime = g == Gesture::Right;
   if (power.on && ((toWeather && !showWeather) || (toTime && showWeather))) {
     showWeather = toWeather;
@@ -173,9 +172,9 @@ void updateGestures() {
   const uint8_t n = Apds::readFifo(buf);
   for (uint8_t i = 0; i < n; i++) {
     const uint8_t* s = buf + i * 4;
-    handleGesture(detector.feed(s[0], s[1], s[2], s[3], now, power.on));
+    handleGesture(detector.feed(s[0], s[1], s[2], s[3], now));
   }
-  handleGesture(detector.finish(now, power.on));
+  handleGesture(detector.finish(now));
 }
 
 // ---------- Anzeige ----------

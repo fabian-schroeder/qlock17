@@ -29,8 +29,8 @@ Werte in `config.h` ändern und noch einmal hochladen.
 ## Verhalten
 - Die Uhrzeit wird auf die nächsten fünf Minuten gerundet: „Viertel nach zwei“ steht von 14:13 bis 14:17.
 - Um 7 Uhr geht die Anzeige an, um 22 Uhr aus. Dazwischen schalten Gesten um, bis zum nächsten Schaltpunkt.
-- Ist die Anzeige an, schaltet eine nahe Hand (halbe Sekunde) sie aus. Ist sie aus, schaltet eine nahe Hand sie beim Wegziehen ein.
-- Eine Handbewegung löst nur eine Aktion aus.
+- Annähern, also die Hand eine halbe Sekunde nah vor den Sensor halten, schaltet die Anzeige um: an wird aus, aus wird an.
+- Eine Handbewegung löst nur eine Aktion aus, auch wenn die Hand länger davor bleibt.
 - Das Wetter kommt alle 10 Minuten. Zwei Striche bedeuten: seit einer Stunde keine Daten.
 - MÖGLICH schaut drei Stunden voraus (`HINT_HOURS`), ab 50 % Wahrscheinlichkeit. Gewitter hat Vorrang vor Regen und Schnee.
 - DUNST steht bei 1 bis 5 km Sicht statt des Himmelsworts, darunter NEBEL. Liefert das Standardmodell keine Sichtweite, fragt die Uhr das Modell `ecmwf_ifs` ab. Fehlt sie auch dort, bleibt das Himmelswort.

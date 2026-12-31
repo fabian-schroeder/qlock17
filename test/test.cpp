@@ -73,7 +73,7 @@ int main(int argc,char**argv){
   {Weather x;CHECK(!parseWeather(std::string("{\"error\":true}"),0,x));CHECK(!parseWeather(std::string("<html>"),0,x));
    CHECK(parseWeather(J(R"("temperature_2m":-0.4,"weather_code":0,"is_day":0)",dry),t20,x)&&x.temperature==0);}
   // Temperatur: rechtsbündig, kein Gradzeichen, richtige Farbe
-  for(int t=-99;t<=99;t++){Frame f;f.clear();drawTemperature(f,t);int lo=99,hi=-1;bool top=0,bot=0;for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=f.px[r][c];if(q.r||q.g||q.b){CHECK(r<=8);top|=r==0;bot|=r==8;lo=std::min(lo,c);hi=std::max(hi,c);CHECK((q.r>0)==(t>=0)&&(q.b>0)==(t<=0));}}
+  for(int t=-99;t<=99;t++){Frame f;f.clear();drawTemperature(f,t);int lo=99,hi=-1;bool top=0,bot=0;for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=f.px[r][c];if(q.r||q.g||q.b){CHECK(r>=1&&r<=8);top|=r==1;bot|=r==8;lo=std::min(lo,c);hi=std::max(hi,c);CHECK((q.r>0)==(t>=0)&&(q.b>0)==(t<=0));}}
     CHECK(top&&bot);CHECK(hi<=15&&hi>=14-(abs(t)%10==1));CHECK(abs(t)>9?(lo>=5&&lo<=6):lo>=11);}
   // Zeitplan
   PowerSchedule p;p.tick(21);CHECK(p.on);p.on=false;p.tick(21);CHECK(!p.on);p.on=true;p.tick(22);CHECK(!p.on);p.on=true;p.tick(23);p.tick(3);CHECK(p.on);p.tick(6);p.on=false;p.tick(7);CHECK(p.on);p.on=false;p.tick(12);CHECK(!p.on);p.tick(22);CHECK(!p.on);p.tick(7);CHECK(p.on);
@@ -82,15 +82,21 @@ int main(int argc,char**argv){
    CHECK(hi-lo<0.002);float prev=v,maxstep=0;for(int i=0;i<400;i++){v=b.update(800,.1);maxstep=std::max(maxstep,fabsf(v-prev));CHECK(v>=prev-1e-4);prev=v;}CHECK(v>.97);CHECK(maxstep<.03);
    for(int i=0;i<400;i++)v=b.update(0,.1);CHECK(v<.06);}
   // Gesten
-  auto run=[](int ms,auto fn,bool on){GestureDetector g;Gesture res=Gesture::None;int cnt=0;auto t=[&](Gesture x){if(x!=Gesture::None){res=x;cnt++;if(x==Gesture::Near)on=false;if(x==Gesture::Far)on=true;}};
-    for(int i=0;i<ms;i+=6){int s[4];fn(float(i)/ms,s);t(g.feed(s[0],s[1],s[2],s[3],1000+i,on));t(g.finish(1000+i,on));}
-    for(int i=0;i<200;i+=15)t(g.finish(1000+ms+i,on));CHECK(cnt<=1);return res;};
+  auto run=[](int ms,auto fn){GestureDetector g;Gesture res=Gesture::None;int cnt=0;auto t=[&](Gesture x){if(x!=Gesture::None){res=x;cnt++;}};
+    for(int i=0;i<ms;i+=6){int s[4];fn(float(i)/ms,s);t(g.feed(s[0],s[1],s[2],s[3],1000+i));t(g.finish(1000+i));}
+    for(int i=0;i<200;i+=15)t(g.finish(1000+ms+i));CHECK(cnt<=1);return res;};
   auto swipe=[](int a,int b){return [=](float p,int*s){float e=60+140*sinf(p*3.14159f);float k=.6f*(1-2*p);s[0]=s[1]=s[2]=s[3]=e*(1-.6f*fabsf(1-2*p)+0);s[a]=e*(1+k)*.6f;s[b]=e*(1-k)*.6f;};};
-  for(int ms:{120,250,500,900})for(bool on:{true,false}){// APDS-Konvention: steigt (L-R), geht die Hand nach rechts
-    auto a=run(ms,swipe(3,2),on),b=run(ms,swipe(2,3),on);if(a!=direction(1,0,GESTURE_ROTATION)||b!=direction(-1,0,GESTURE_ROTATION)){printf("Wischen %d ms: %s, %s\n",ms,gestureName(a),gestureName(b));return 1;}}
-  printf("wisch: %s / %s / %s\n",gestureName(run(300,swipe(3,2),1)),gestureName(run(300,swipe(2,3),1)),gestureName(run(300,swipe(0,1),1)));
+  for(int ms:{120,250,500,900}){// APDS-Konvention: steigt (L-R), geht die Hand nach rechts
+    auto a=run(ms,swipe(3,2)),b=run(ms,swipe(2,3));if(a!=direction(1,0,GESTURE_ROTATION)||b!=direction(-1,0,GESTURE_ROTATION)){printf("Wischen %d ms: %s, %s\n",ms,gestureName(a),gestureName(b));return 1;}}
+  printf("wisch: %s / %s / %s\n",gestureName(run(300,swipe(3,2))),gestureName(run(300,swipe(2,3))),gestureName(run(300,swipe(0,1))));
   auto push=[](float p,int*s){for(int i=0;i<4;i++)s[i]=35+180*sinf(p*3.14159f)+i;};
-  for(int ms:{300,800,2000,5000}){CHECK(run(ms,push,true)==Gesture::Near);CHECK(run(ms,push,false)==Gesture::Far);}
+  for(int ms:{800,2000,5000,20000})CHECK(run(ms,push)==Gesture::Near);
+  CHECK(run(300,push)==Gesture::None);   // zu kurz
+  // Mehrere Bewegungen hintereinander: jede schaltet genau einmal um, ein kurzer Aussetzer zählt nicht
+  {GestureDetector g;bool on=true;uint32_t now=1000;auto t=[&](Gesture x){if(x==Gesture::Near)on=!on;};
+   auto hand=[&](int ms){for(int i=0;i<ms;i+=6,now+=6){t(g.feed(200,200,200,200,now));t(g.finish(now));}};
+   auto away=[&](int ms){for(int i=0;i<ms;i+=15,now+=15)t(g.finish(now));};
+   hand(1500);CHECK(!on);away(200);hand(900);CHECK(!on);away(900);hand(700);CHECK(on);hand(8000);CHECK(on);away(900);hand(600);CHECK(!on);}
   for(int k=0;k<4;k++){int c=0;for(int r=0;r<360;r+=90)c+=direction(k==0?70:k==1?-70:5,k==2?70:k==3?-70:5,r)==Gesture::Left;CHECK(c==1);}
   if(argc>1&&std::string(argv[1])=="dump"){auto d=[](Frame&f){for(auto&r:f.px){for(auto&q:r)fprintf(stderr,"%d,%d,%d ",q.r,q.g,q.b);fprintf(stderr,"\n");}};
     Frame f;f.clear();f.words(timeWords(15,45),WHITE);d(f);Weather x;x.temperature=12;x.hint=true;for(int k=0;k<2;k++){f.clear();drawTemperature(f,23);f.words(weatherWords(x,k),WHITE);d(f);}

@@ -91,17 +91,17 @@ struct Frame {
   void words(const WordList& l, Rgb c) { for (int i = 0; i < l.n; i++) word(l.w[i], c); }
 };
 
-// Ziffern 5x9, höchstes Bit = linke Spalte
-constexpr int DIGIT_ROWS = 9;
+// Ziffern 5x8, höchstes Bit = linke Spalte
+constexpr int DIGIT_ROWS = 8, DIGIT_TOP = 1;   // oben bleibt eine Zeile frei
 constexpr uint8_t DIGITS[10][DIGIT_ROWS] = {
-  {14, 17, 17, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 4, 4, 14},
-  {14, 17, 1, 1, 2, 4, 8, 16, 31},      {14, 17, 1, 1, 6, 1, 1, 17, 14},
-  {2, 6, 6, 10, 10, 18, 31, 2, 2},      {31, 16, 16, 30, 1, 1, 1, 17, 14},
-  {6, 8, 16, 16, 30, 17, 17, 17, 14},   {31, 1, 1, 2, 2, 4, 4, 8, 8},
-  {14, 17, 17, 17, 14, 17, 17, 17, 14}, {14, 17, 17, 17, 15, 1, 1, 2, 12},
+  {14, 17, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 4, 14},
+  {14, 17, 1, 2, 4, 8, 16, 31},     {14, 17, 1, 6, 1, 1, 17, 14},
+  {2, 6, 10, 10, 18, 31, 2, 2},     {31, 16, 16, 30, 1, 1, 17, 14},
+  {6, 8, 16, 30, 17, 17, 17, 14},   {31, 1, 2, 2, 4, 4, 8, 8},
+  {14, 17, 17, 14, 17, 17, 17, 14}, {14, 17, 17, 17, 15, 1, 2, 12},
 };
 
-// Temperatur in den Zeilen 0 bis 8, die Wetterwörter beginnen in Zeile 10: rot = plus, weiß = null, blau = minus
+// Temperatur in den Zeilen 1 bis 8, die Wetterwörter beginnen in Zeile 10: rot = plus, weiß = null, blau = minus
 inline void drawTemperature(Frame& f, int t) {
   const Rgb c = t > 0 ? RED : t < 0 ? BLUE : WHITE;
   int v = t < 0 ? -t : t;
@@ -112,13 +112,13 @@ inline void drawTemperature(Frame& f, int t) {
     const uint8_t* g = DIGITS[pos == 0 ? v / 10 : v % 10];
     for (int r = 0; r < DIGIT_ROWS; r++)
       for (int k = 0; k < 5; k++)
-        if (g[r] & (16 >> k)) f.set(r, x + k, c);
+        if (g[r] & (16 >> k)) f.set(DIGIT_TOP + r, x + k, c);
   }
 }
 
-// Zwei Striche, wenn keine aktuellen Wetterdaten da sind
+// Zwei Striche an der Stelle der Ziffern, wenn keine aktuellen Wetterdaten da sind
 inline void drawNoData(Frame& f) {
-  for (int k = 0; k < 5; k++) { f.set(4, 2 + k, WHITE); f.set(4, 10 + k, WHITE); }
+  for (int k = 0; k < 5; k++) { f.set(4, N - 12 + k, WHITE); f.set(4, N - 6 + k, WHITE); }
 }
 
 // Die Offset-Matrix: Bildposition -> Nummer der LED im Streifen
