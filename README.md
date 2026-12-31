@@ -21,11 +21,13 @@ Seriellen Monitor mit 115200 Baud öffnen und `t` senden (`n` beendet den Test).
 
 1. **Startecke:** Von vorne schauen. Die Ecke mit der roten LED ist `FIRST_LED_CORNER`. Laufen Rot, Grün und Blau nebeneinander, ist `FIRST_RUN` `WAAGERECHT`, übereinander `SENKRECHT`. Die gelbe LED muss direkt neben dem Ende der weißen Reihe liegen, sonst ist `SERPENTINE` `false`.
 2. **Gesten:** Von rechts nach links wischen. Der Monitor nennt den passenden Wert für `GESTURE_ROTATION`.
-3. **Licht:** Sensor abdecken und anleuchten, die Werte bei `LIGHT_RAW_DARK` und `LIGHT_RAW_BRIGHT` eintragen.
+3. **Sensoren:** Steht dort `FEHLT`, prüft der Testmodus alle 10 Sekunden die Leitungen und listet gefundene Adressen auf. Erwartet werden `0x68` (DS3231) und `0x39` (Gestensensor).
+4. **Licht:** Sensor abdecken und anleuchten, die Werte bei `LIGHT_RAW_DARK` und `LIGHT_RAW_BRIGHT` eintragen.
 
 Werte in `config.h` ändern und noch einmal hochladen.
 
 ## Verhalten
+- Die Uhrzeit wird auf die nächsten fünf Minuten gerundet: „Viertel nach zwei“ steht von 14:13 bis 14:17.
 - Um 7 Uhr geht die Anzeige an, um 22 Uhr aus. Dazwischen schalten Gesten um, bis zum nächsten Schaltpunkt.
 - Ist die Anzeige an, schaltet eine nahe Hand (halbe Sekunde) sie aus. Ist sie aus, schaltet eine nahe Hand sie beim Wegziehen ein.
 - Eine Handbewegung löst nur eine Aktion aus.

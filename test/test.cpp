@@ -18,14 +18,19 @@ std::string readFrame(const WordList&l){ Frame f; f.clear(); f.words(l,WHITE);
   return o;}
 int main(int argc,char**argv){
   for(auto&g:G)CHECK(g.size()==17);
+  for(int c=0;c<100;c++)for(int k=0;k<2;k++){Weather x;x.code=c;x.day=k;x.hint=true;x.hintCode=c;for(int h=0;h<2;h++){auto l=weatherWords(x,h);for(int i=0;i<l.n;i++)CHECK(l.w[i].row>=10);}}  // nie unter den Ziffern
   const char*H[]={"ZWÖLF","EINS","ZWEI","DREI","VIER","FÜNF","SECHS","SIEBEN","ACHT","NEUN","ZEHN","ELF"};
   const char*P[]={"","FÜNF NACH ","ZEHN NACH ","VIERTEL NACH ","ZWANZIG NACH ","FÜNF VOR HALB ","HALB ","FÜNF NACH HALB ","ZWANZIG VOR ","VIERTEL VOR ","ZEHN VOR ","FÜNF VOR "};
   float maxma=0;
-  for(int h=0;h<24;h++)for(int m=0;m<60;m++){int s=m/5; std::string e="ES IST "; 
-    if(s==0) e+=(h%12==1?std::string("EIN"):H[h%12])+std::string(" UHR"); else e+=P[s]+std::string(H[(h+(s>=5))%12]);
+  for(int h=0;h<24;h++)for(int m=0;m<60;m++){int q=(h*60+m+2)/5%288,s=q%12,hh=q/12; std::string e="ES IST "; 
+    if(s==0) e+=(hh%12==1?std::string("EIN"):H[hh%12])+std::string(" UHR"); else e+=P[s]+std::string(H[(hh+(s>=5))%12]);
     auto l=timeWords(h,m); auto g=readFrame(l); if(g!=e){printf("%d:%d '%s' statt '%s'\n",h,m,g.c_str(),e.c_str());return 1;}
     Frame f;f.clear();f.words(l,WHITE); maxma=std::max(maxma,frameMilliamps(f,1)); if(argc>1&&h==3&&m%5==0)puts(g.c_str());}
   printf("1440 Minuten ok, hoechster LED-Strom Uhrzeit %.0f mA\n",maxma);
+  auto Z=[](int h,int m){return readFrame(timeWords(h,m));};
+  CHECK(Z(14,12)=="ES IST ZEHN NACH ZWEI");CHECK(Z(14,13)=="ES IST VIERTEL NACH ZWEI");CHECK(Z(14,17)=="ES IST VIERTEL NACH ZWEI");CHECK(Z(14,18)=="ES IST ZWANZIG NACH ZWEI");
+  CHECK(Z(14,57)=="ES IST FÜNF VOR DREI");CHECK(Z(14,58)=="ES IST DREI UHR");CHECK(Z(15,2)=="ES IST DREI UHR");CHECK(Z(15,3)=="ES IST FÜNF NACH DREI");
+  CHECK(Z(23,58)=="ES IST ZWÖLF UHR");CHECK(Z(0,2)=="ES IST ZWÖLF UHR");CHECK(Z(11,58)=="ES IST ZWÖLF UHR");CHECK(Z(12,58)=="ES IST EIN UHR");CHECK(Z(0,58)=="ES IST EIN UHR");CHECK(Z(12,28)=="ES IST HALB EINS");
   // Matrix
   for(int c=0;c<4;c++)for(int r=0;r<2;r++){bool seen[289]={};int py=-1,px=-1; int pos[289][2];
     for(int y=0;y<17;y++)for(int x=0;x<17;x++){int i=ledIndex(y,x,Corner(c),Run(r),true);CHECK(i>=0&&i<289&&!seen[i]);seen[i]=1;pos[i][0]=y;pos[i][1]=x;}
@@ -68,8 +73,8 @@ int main(int argc,char**argv){
   {Weather x;CHECK(!parseWeather(std::string("{\"error\":true}"),0,x));CHECK(!parseWeather(std::string("<html>"),0,x));
    CHECK(parseWeather(J(R"("temperature_2m":-0.4,"weather_code":0,"is_day":0)",dry),t20,x)&&x.temperature==0);}
   // Temperatur: rechtsbündig, kein Gradzeichen, richtige Farbe
-  for(int t=-99;t<=99;t++){Frame f;f.clear();drawTemperature(f,t);int lo=99,hi=-1;for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=f.px[r][c];if(q.r||q.g||q.b){CHECK(r>=1&&r<=7);lo=std::min(lo,c);hi=std::max(hi,c);CHECK((q.r>0)==(t>=0)&&(q.b>0)==(t<=0));}}
-    CHECK(hi<=15&&hi>=14-(abs(t)%10==1));CHECK(abs(t)>9?(lo>=5&&lo<=6):lo>=11);}
+  for(int t=-99;t<=99;t++){Frame f;f.clear();drawTemperature(f,t);int lo=99,hi=-1;bool top=0,bot=0;for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=f.px[r][c];if(q.r||q.g||q.b){CHECK(r<=8);top|=r==0;bot|=r==8;lo=std::min(lo,c);hi=std::max(hi,c);CHECK((q.r>0)==(t>=0)&&(q.b>0)==(t<=0));}}
+    CHECK(top&&bot);CHECK(hi<=15&&hi>=14-(abs(t)%10==1));CHECK(abs(t)>9?(lo>=5&&lo<=6):lo>=11);}
   // Zeitplan
   PowerSchedule p;p.tick(21);CHECK(p.on);p.on=false;p.tick(21);CHECK(!p.on);p.on=true;p.tick(22);CHECK(!p.on);p.on=true;p.tick(23);p.tick(3);CHECK(p.on);p.tick(6);p.on=false;p.tick(7);CHECK(p.on);p.on=false;p.tick(12);CHECK(!p.on);p.tick(22);CHECK(!p.on);p.tick(7);CHECK(p.on);
   // Helligkeit: Rauschen darf nichts ändern, echter Wechsel gleitet
@@ -88,7 +93,7 @@ int main(int argc,char**argv){
   for(int ms:{300,800,2000,5000}){CHECK(run(ms,push,true)==Gesture::Near);CHECK(run(ms,push,false)==Gesture::Far);}
   for(int k=0;k<4;k++){int c=0;for(int r=0;r<360;r+=90)c+=direction(k==0?70:k==1?-70:5,k==2?70:k==3?-70:5,r)==Gesture::Left;CHECK(c==1);}
   if(argc>1&&std::string(argv[1])=="dump"){auto d=[](Frame&f){for(auto&r:f.px){for(auto&q:r)fprintf(stderr,"%d,%d,%d ",q.r,q.g,q.b);fprintf(stderr,"\n");}};
-    Frame f;f.clear();f.words(timeWords(15,45),WHITE);d(f);Weather x;x.temperature=12;x.hint=true;for(int k=0;k<2;k++){f.clear();drawTemperature(f,12);f.words(weatherWords(x,k),WHITE);d(f);}
+    Frame f;f.clear();f.words(timeWords(15,45),WHITE);d(f);Weather x;x.temperature=12;x.hint=true;for(int k=0;k<2;k++){f.clear();drawTemperature(f,23);f.words(weatherWords(x,k),WHITE);d(f);}
     f.clear();drawTemperature(f,-7);x.code=73;f.words(weatherWords(x,0),WHITE);d(f);}
   puts("ALLE TESTS OK");
 }

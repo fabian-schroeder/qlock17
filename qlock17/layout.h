@@ -49,8 +49,11 @@ struct WordList {
   void add(const Word& x) { if (n < 8) w[n++] = x; }
 };
 
-// Uhrzeit in Worten, abgerundet auf fünf Minuten.
+// Uhrzeit in Worten, auf die nächsten fünf Minuten gerundet: "Viertel nach zwei" steht
+// von 14:13 bis 14:17, "drei Uhr" von 14:58 bis 15:02.
 inline WordList timeWords(int hour, int minute) {
+  minute += 2;
+  if (minute >= 60) { minute -= 60; hour++; }
   WordList l;
   l.add(W::ES);
   l.add(W::IST);
@@ -88,15 +91,17 @@ struct Frame {
   void words(const WordList& l, Rgb c) { for (int i = 0; i < l.n; i++) word(l.w[i], c); }
 };
 
-// Ziffern 5x7, höchstes Bit = linke Spalte
-constexpr uint8_t DIGITS[10][7] = {
-  {14, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 14},     {14, 17, 1, 2, 4, 8, 31},
-  {31, 2, 4, 2, 1, 17, 14},     {2, 6, 10, 18, 31, 2, 2},    {31, 16, 30, 1, 1, 17, 14},
-  {6, 8, 16, 30, 17, 17, 14},   {31, 1, 2, 4, 8, 8, 8},      {14, 17, 17, 14, 17, 17, 14},
-  {14, 17, 17, 15, 1, 2, 12},
+// Ziffern 5x9, höchstes Bit = linke Spalte
+constexpr int DIGIT_ROWS = 9;
+constexpr uint8_t DIGITS[10][DIGIT_ROWS] = {
+  {14, 17, 17, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 4, 4, 14},
+  {14, 17, 1, 1, 2, 4, 8, 16, 31},      {14, 17, 1, 1, 6, 1, 1, 17, 14},
+  {2, 6, 6, 10, 10, 18, 31, 2, 2},      {31, 16, 16, 30, 1, 1, 1, 17, 14},
+  {6, 8, 16, 16, 30, 17, 17, 17, 14},   {31, 1, 1, 2, 2, 4, 4, 8, 8},
+  {14, 17, 17, 17, 14, 17, 17, 17, 14}, {14, 17, 17, 17, 15, 1, 1, 2, 12},
 };
 
-// Temperatur in den oberen Zeilen: rot = plus, weiß = null, blau = minus
+// Temperatur in den Zeilen 0 bis 8, die Wetterwörter beginnen in Zeile 10: rot = plus, weiß = null, blau = minus
 inline void drawTemperature(Frame& f, int t) {
   const Rgb c = t > 0 ? RED : t < 0 ? BLUE : WHITE;
   int v = t < 0 ? -t : t;
@@ -105,9 +110,9 @@ inline void drawTemperature(Frame& f, int t) {
   int x = two ? N - 12 : N - 6;   // rechtsbündig mit einer Spalte Rand
   for (int pos = two ? 0 : 1; pos < 2; pos++, x += 6) {
     const uint8_t* g = DIGITS[pos == 0 ? v / 10 : v % 10];
-    for (int r = 0; r < 7; r++)
+    for (int r = 0; r < DIGIT_ROWS; r++)
       for (int k = 0; k < 5; k++)
-        if (g[r] & (16 >> k)) f.set(1 + r, x + k, c);
+        if (g[r] & (16 >> k)) f.set(r, x + k, c);
   }
 }
 

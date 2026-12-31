@@ -47,13 +47,41 @@ void setSystemTime(time_t t) {
   settimeofday(&tv, nullptr);
 }
 
+// ---------- Sensoren suchen ----------
+// Läuft alle 5 Sekunden, damit ein Sensor auch dann erkannt wird, wenn er erst später
+// Strom bekommt oder zwischendurch ausfällt.
+void checkSensors(bool force = false) {
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (!force && (now - last < 5000 || detector.active())) return;
+  last = now;
+  const bool hadRtc = rtcFound, hadApds = apdsFound;
+  rtcFound = Rtc::present();
+  apdsFound = Apds::ready() || Apds::begin();
+  if (!rtcFound && !apdsFound) {         // nichts da: auch vertauschte Leitungen probieren
+    Bus::begin(!Bus::swapped);
+    rtcFound = Rtc::present();
+    apdsFound = Apds::begin();
+    if (!rtcFound && !apdsFound) Bus::begin(false);
+    else if (Bus::swapped) Serial.println(F("Hinweis: SDA und SCL sind vertauscht, ich gleiche das aus"));
+  }
+  if (apdsFound && !hadApds) detector.reset();
+  if (rtcFound && !hadRtc) {             // neu gefunden: Zeit abgleichen
+    if (lastNtpMs) ntpSynced = true;     // Internetzeit ist schon da, in die DS3231 schreiben
+    else if (const time_t t = Rtc::read()) setSystemTime(t);
+  }
+  if (force || rtcFound != hadRtc || apdsFound != hadApds)
+    Serial.printf("DS3231 %s, Gestensensor %s\n", rtcFound ? "ok" : "FEHLT",
+                  apdsFound ? "ok" : "FEHLT");
+}
+
 // ---------- Zeit ----------
 void updateClock() {
   const uint32_t now = millis();
   if (ntpSynced) {               // frische Internetzeit in die DS3231 schreiben
     ntpSynced = false;
     lastNtpMs = lastRtcMs = now;
-    Serial.println(Rtc::write(time(nullptr)) ? F("NTP-Zeit in DS3231 gespeichert")
+    if (rtcFound) Serial.println(Rtc::write(time(nullptr)) ? F("NTP-Zeit in DS3231 gespeichert")
                                              : F("DS3231 nicht beschreibbar"));
   }
   // Ohne Internet stündlich nach der genaueren DS3231 stellen
@@ -174,7 +202,7 @@ void showFrame(float scale) {
 void render() {
   static uint32_t last = 0;
   const uint32_t now = millis();
-  if (now - last < 25 || !strip.CanShow()) return;
+  if (now - last < 12 || !strip.CanShow()) return;
   const float dt = (now - last) / 1000.0f;
   last = now;
 
@@ -212,9 +240,13 @@ void render() {
 
 // ---------- Testmodus ----------
 void runTest() {
-  static uint32_t last = 0;
+  static uint32_t last = 0, lastScan = 0;
   if (millis() - last < 1000 || !strip.CanShow()) return;
   last = millis();
+  if ((!rtcFound || !apdsFound) && (!lastScan || last - lastScan > 10000)) {
+    lastScan = last;
+    Bus::diagnose();
+  }
   // Reihenfolge direkt im Streifen, ohne Offset-Matrix: Rot, Grün, Blau, Weiß ..., LED 18 gelb
   strip.ClearTo(RgbColor(0));
   strip.SetPixelColor(0, RgbColor(80, 0, 0));
@@ -239,16 +271,10 @@ void setup() {
   strip.ClearTo(RgbColor(0));
   strip.Show();
 
-  Wire.begin();
-  Wire.setClock(400000);
-  uint8_t st;
-  rtcFound = i2cRead(Rtc::ADDR, 0x0F, &st, 1);
-  apdsFound = Apds::begin();
-  Serial.printf("DS3231 %s, Gestensensor %s\n", rtcFound ? "ok" : "FEHLT", apdsFound ? "ok" : "FEHLT");
-
   settimeofday_cb([](bool fromSntp) { if (fromSntp) ntpSynced = true; });
   configTime(TIMEZONE, NTP_1, NTP_2);
-  if (const time_t t = Rtc::read()) setSystemTime(t);
+  Bus::begin(false);
+  checkSensors(true);            // liest auch die Zeit aus der DS3231
 
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
@@ -262,6 +288,7 @@ void loop() {
     if (c == 't') testMode = true;
     if (c == 'n') testMode = false;
   }
+  checkSensors();
   updateClock();
   updateBrightness();
   updateGestures();

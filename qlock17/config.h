@@ -9,7 +9,7 @@ enum Corner { OBEN_LINKS, OBEN_RECHTS, UNTEN_LINKS, UNTEN_RECHTS };
 enum Run { WAAGERECHT, SENKRECHT };
 
 // Mit dem Testmodus (Taste t im seriellen Monitor) herausfinden:
-#define FIRST_LED_CORNER OBEN_LINKS   // Ecke mit der ROTEN LED, von vorne gesehen
+#define FIRST_LED_CORNER UNTEN_RECHTS // Ecke mit der ROTEN LED, von vorne gesehen
 #define FIRST_RUN        WAAGERECHT   // Richtung von Rot über Grün nach Blau
 #define SERPENTINE       true         // Schlangenlinie
 
@@ -51,4 +51,4 @@ enum Run { WAAGERECHT, SENKRECHT };
 #define GESTURE_ROTATION   0      // 0, 90, 180, 270: Einbaulage, siehe Testmodus
 #define GESTURE_NEAR_LEVEL 80     // ab dieser Signalstärke (0-255) gilt die Hand als nah
 #define GESTURE_HOLD_MS    500    // so lange nah halten = Annähern
-#define SWIPE_MS           700    // Dauer der Wischanimation: 17 Spalten zu je rund 40 ms
+#define SWIPE_MS           400    // Dauer der Wischanimation: 17 Spalten zu je rund 24 ms
