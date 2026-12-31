@@ -1,0 +1,275 @@
+// qlock17: Wortuhr mit 17x17 LEDs für Adafruit HUZZAH ESP8266
+// Bibliotheken: NeoPixelBus (Makuna), ArduinoJson 7 (Benoit Blanchon)
+// Einstellungen: config.h, WLAN-Daten: secret.h
+#include <ESP8266HTTPClient.h>
+#include <ESP8266WiFi.h>
+#include <NeoPixelBus.h>
+#include <WiFiClientSecureBearSSL.h>
+#include <coredecls.h>
+#include <sys/time.h>
+
+#include "config.h"
+#include "control.h"
+#include "gesture.h"
+#include "layout.h"
+#include "sensors.h"
+#include "weather.h"
+
+#if __has_include("secret.h")
+#include "secret.h"
+#else
+#error "secret.h fehlt: secret.example.h als secret.h kopieren und WLAN-Daten eintragen"
+#endif
+
+NeoPixelBus<NeoGrbFeature, NeoEsp8266Uart1Ws2812xMethod> strip(LED_COUNT);
+Frame timeFrame, weatherFrame, frame;
+
+BrightnessControl brightnessControl;
+PowerSchedule power;
+GestureDetector detector;
+Weather weather;
+
+bool rtcFound = false, apdsFound = false, haveWeather = false, testMode = false;
+volatile bool ntpSynced = false;
+uint32_t lastNtpMs = 0, lastRtcMs = 0, weatherMs = 0, nextWeatherMs = 0;
+int lightRaw = 0;
+float brightness = BRIGHTNESS_MIN;
+float fade = 0;                 // weiches Ein- und Ausschalten, 0..1
+
+bool showWeather = false;       // gewählter Screen
+int offsetNow = 0, offsetFrom = 0;
+uint32_t swipeStart = 0, pageStart = 0;
+
+bool timeValid() { return time(nullptr) > 1735689600; }   // nach dem 1.1.2025
+
+void setSystemTime(time_t t) {
+  timeval tv = {t, 0};
+  settimeofday(&tv, nullptr);
+}
+
+// ---------- Zeit ----------
+void updateClock() {
+  const uint32_t now = millis();
+  if (ntpSynced) {               // frische Internetzeit in die DS3231 schreiben
+    ntpSynced = false;
+    lastNtpMs = lastRtcMs = now;
+    Serial.println(Rtc::write(time(nullptr)) ? F("NTP-Zeit in DS3231 gespeichert")
+                                             : F("DS3231 nicht beschreibbar"));
+  }
+  // Ohne Internet stündlich nach der genaueren DS3231 stellen
+  if (rtcFound && now - lastRtcMs > 3600000UL && now - lastNtpMs > 3 * 3600000UL) {
+    lastRtcMs = now;
+    if (const time_t t = Rtc::read()) setSystemTime(t);
+  }
+}
+
+// ---------- Wetter ----------
+#define WEATHER_URL "https://api.open-meteo.com/v1/forecast?latitude=" WEATHER_LAT \
+                    "&longitude=" WEATHER_LON "&timeformat=unixtime"
+
+// Ruft eine Adresse ab und übergibt die Antwort an "parse"
+template <typename Parse>
+bool httpGet(const __FlashStringHelper* url, Parse parse) {
+  BearSSL::WiFiClientSecure client;
+  client.setInsecure();          // öffentliche Wetterdaten, es werden keine Zugangsdaten gesendet
+  client.setTimeout(5000);
+  HTTPClient http;
+  http.setTimeout(5000);
+  http.useHTTP10(true);          // erlaubt das direkte Einlesen ohne Zwischenspeicher
+  if (!http.begin(client, url)) return false;
+  const int status = http.GET();
+  const bool ok = status == HTTP_CODE_OK && parse(http.getStream());
+  http.end();
+  if (!ok) Serial.printf("Wetterabruf fehlgeschlagen, HTTP %d\n", status);
+  return ok;
+}
+
+bool fetchWeather() {
+  Weather w;
+  if (!httpGet(F(WEATHER_URL "&current=temperature_2m,weather_code,is_day,visibility"
+                 "&hourly=precipitation_probability,weather_code&forecast_hours=6"),
+               [&](Stream& in) { return parseWeather(in, time(nullptr), w); }))
+    return false;
+  // Der DWD liefert seit Ende November 2026 keine Sichtweite mehr. Fehlt sie, kommt sie
+  // vom europäischen Modell ECMWF. Gebraucht wird sie nur bei trockenem Wetter ohne Nebel.
+  if (w.visibility < 0 && w.code < 45)
+    httpGet(F(WEATHER_URL "&models=ecmwf_ifs&hourly=visibility&forecast_hours=1"), [&](Stream& in) {
+      w.visibility = parseVisibility(in);
+      return w.visibility >= 0;
+    });
+  weather = w;
+  Serial.printf("Wetter: %d Grad, Code %d, Sicht %d m, Hinweis %d (Code %d)\n", w.temperature, w.code,
+                int(w.visibility), w.hint, w.hintCode);
+  return true;
+}
+
+void updateWeather() {
+  const uint32_t now = millis();
+  if (int32_t(now - nextWeatherMs) < 0 || WiFi.status() != WL_CONNECTED || !timeValid()) return;
+  if (detector.active() || offsetNow != (showWeather ? N : 0)) return;   // Wischen nicht stören
+  const bool ok = fetchWeather();
+  if (ok) { haveWeather = true; weatherMs = millis(); }
+  nextWeatherMs = millis() + (ok ? WEATHER_INTERVAL_MIN * 60000UL : 60000UL);
+  if (apdsFound) { Apds::clearFifo(); detector.reset(); }
+}
+
+// ---------- Gesten ----------
+void handleGesture(Gesture g) {
+  if (g == Gesture::None) return;
+  Serial.printf("Geste: %s (x=%d y=%d Staerke=%d)\n", gestureName(g), detector.rawX, detector.rawY,
+                detector.peak);
+  if (testMode) {
+    if (g != Gesture::Near && g != Gesture::Far)
+      for (int rot = 0; rot < 360; rot += 90)
+        if (direction(detector.rawX, detector.rawY, rot) == Gesture::Left)
+          Serial.printf("  War das von rechts nach links? Dann GESTURE_ROTATION %d\n", rot);
+    return;
+  }
+  if (g == Gesture::Near) power.on = false;
+  if (g == Gesture::Far) power.on = true;
+  const bool toWeather = g == Gesture::Left, toTime = g == Gesture::Right;
+  if (power.on && ((toWeather && !showWeather) || (toTime && showWeather))) {
+    showWeather = toWeather;
+    offsetFrom = offsetNow;
+    swipeStart = millis();
+    if (toWeather) pageStart = swipeStart;
+  }
+}
+
+void updateGestures() {
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (!apdsFound || now - last < 15) return;
+  last = now;
+  uint8_t buf[32];
+  const uint8_t n = Apds::readFifo(buf);
+  for (uint8_t i = 0; i < n; i++) {
+    const uint8_t* s = buf + i * 4;
+    handleGesture(detector.feed(s[0], s[1], s[2], s[3], now, power.on));
+  }
+  handleGesture(detector.finish(now, power.on));
+}
+
+// ---------- Anzeige ----------
+void updateBrightness() {
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (now - last < 100) return;
+  lightRaw = analogRead(A0);
+  brightness = brightnessControl.update(lightRaw, (now - last) / 1000.0f);
+  last = now;
+}
+
+void showFrame(float scale) {
+  scale = limitScale(frame, scale);
+  for (int r = 0; r < N; r++)
+    for (int c = 0; c < N; c++) {
+      const Rgb& p = frame.px[r][c];
+      strip.SetPixelColor(ledIndex(r, c),
+                          RgbColor(uint8_t(p.r * scale), uint8_t(p.g * scale), uint8_t(p.b * scale)));
+    }
+  strip.Show();
+}
+
+void render() {
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (now - last < 25 || !strip.CanShow()) return;
+  const float dt = (now - last) / 1000.0f;
+  last = now;
+
+  timeFrame.clear();
+  if (timeValid()) {
+    const time_t t = time(nullptr);
+    struct tm lt;
+    localtime_r(&t, &lt);
+    power.tick(lt.tm_hour);
+    timeFrame.words(timeWords(lt.tm_hour, lt.tm_min), WHITE);
+  } else {
+    timeFrame.set(8, (now / 150) % N, WHITE);     // wandernder Punkt: warte auf die Zeit
+  }
+
+  weatherFrame.clear();
+  if (haveWeather && now - weatherMs < WEATHER_STALE_MIN * 60000UL) {
+    drawTemperature(weatherFrame, weather.temperature);
+    weatherFrame.words(weatherWords(weather, ((now - pageStart) / WEATHER_PAGE_MS) & 1), WHITE);
+  } else {
+    drawNoData(weatherFrame);
+  }
+
+  const int target = showWeather ? N : 0;
+  if (offsetNow != target) {
+    float p = float(now - swipeStart) / SWIPE_MS;
+    if (p >= 1) offsetNow = target;
+    else offsetNow = offsetFrom + int(lroundf((target - offsetFrom) * p));
+  }
+  compose(frame, timeFrame, weatherFrame, offsetNow);
+
+  fade += power.on ? dt * 2 : -dt * 2;            // halbe Sekunde ein- und ausblenden
+  fade = constrain(fade, 0.0f, 1.0f);
+  showFrame(brightness * fade);
+}
+
+// ---------- Testmodus ----------
+void runTest() {
+  static uint32_t last = 0;
+  if (millis() - last < 1000 || !strip.CanShow()) return;
+  last = millis();
+  // Reihenfolge direkt im Streifen, ohne Offset-Matrix: Rot, Grün, Blau, Weiß ..., LED 18 gelb
+  strip.ClearTo(RgbColor(0));
+  strip.SetPixelColor(0, RgbColor(80, 0, 0));
+  strip.SetPixelColor(1, RgbColor(0, 80, 0));
+  strip.SetPixelColor(2, RgbColor(0, 0, 80));
+  for (int i = 3; i < N; i++) strip.SetPixelColor(i, RgbColor(15, 15, 15));
+  strip.SetPixelColor(N, RgbColor(80, 50, 0));
+  strip.Show();
+  const time_t t = time(nullptr);
+  struct tm lt;
+  localtime_r(&t, &lt);
+  Serial.printf("Licht %4d | DS3231 %s | Gestensensor %s | WLAN %s | %02d:%02d:%02d %s\n", lightRaw,
+                rtcFound ? "ok" : "FEHLT", apdsFound ? "ok" : "FEHLT",
+                WiFi.status() == WL_CONNECTED ? "ok" : "nein", lt.tm_hour, lt.tm_min, lt.tm_sec,
+                timeValid() ? "" : "(Zeit ungueltig)");
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println(F("\nqlock17. Tasten: t = Testmodus, n = normal"));
+  strip.Begin();
+  strip.ClearTo(RgbColor(0));
+  strip.Show();
+
+  Wire.begin();
+  Wire.setClock(400000);
+  uint8_t st;
+  rtcFound = i2cRead(Rtc::ADDR, 0x0F, &st, 1);
+  apdsFound = Apds::begin();
+  Serial.printf("DS3231 %s, Gestensensor %s\n", rtcFound ? "ok" : "FEHLT", apdsFound ? "ok" : "FEHLT");
+
+  settimeofday_cb([](bool fromSntp) { if (fromSntp) ntpSynced = true; });
+  configTime(TIMEZONE, NTP_1, NTP_2);
+  if (const time_t t = Rtc::read()) setSystemTime(t);
+
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
+void loop() {
+  if (Serial.available()) {
+    const int c = Serial.read();
+    if (c == 't') testMode = true;
+    if (c == 'n') testMode = false;
+  }
+  updateClock();
+  updateBrightness();
+  updateGestures();
+  if (testMode) {
+    runTest();
+  } else {
+    render();
+    updateWeather();
+  }
+  delay(1);
+}

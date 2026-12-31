@@ -1,0 +1,94 @@
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+#include <iostream>
+#include "../qlock17/layout.h"
+#include "../qlock17/control.h"
+#include "../qlock17/weather.h"
+#include "../qlock17/gesture.h"
+#define CHECK(x) do{ if(!(x)){printf("FEHLER Zeile %d: %s\n",__LINE__,#x); exit(1);} }while(0)
+const std::u32string G[17]={U"FGNTHYNAÖPQOZISUP",U"EVESFISTUAHJTACBE",U"HCSJNLDREIVIERTEL",U"IZEHNÖFÜNFZWANZIG",U"QURJHSYBIÜGSWVOCW",U"NACHÖDVORPVTHALBL",U"UTZWÖLFEINSZRKSAD",U"ANFBRHJSIEBENWVWI",U"ZZWEIELFÜNFNEUNYP",U"ODREIPVIERFÄZEHNÄ",U"NEBELÜLMFUÄTEILSX",U"ACHTSECHSDUNSTXQN",U"MEISTZHEITEREGENA",U"SCHNEEFALLUHRFATV",U"KSONNIGKSGEWITTER",U"SWBÖSCBEWÖLKTETUG",U"MGRAUPELÄMÖGLICHL"};
+std::string u8(char32_t c){std::string s; if(c<128)s+=char(c); else{s+=char(0xC0|c>>6);s+=char(0x80|(c&63));} return s;}
+// liest das Bild wie ein Mensch: von oben nach unten, Lücken = Wortgrenzen
+std::string readFrame(const WordList&l){ Frame f; f.clear(); f.words(l,WHITE); 
+  // Wörter getrennt nach Liste, aber nach Leseposition sortiert
+  std::string o; for(int r=0;r<17;r++) for(int c=0;c<17;c++) for(int i=0;i<l.n;i++) if(l.w[i].row==r&&l.w[i].col==c){ if(o.size())o+=" "; for(int k=0;k<l.w[i].len;k++){CHECK(f.px[r][c+k].r==255); o+=u8(G[r][c+k]);} }
+  return o;}
+int main(int argc,char**argv){
+  for(auto&g:G)CHECK(g.size()==17);
+  const char*H[]={"ZWÖLF","EINS","ZWEI","DREI","VIER","FÜNF","SECHS","SIEBEN","ACHT","NEUN","ZEHN","ELF"};
+  const char*P[]={"","FÜNF NACH ","ZEHN NACH ","VIERTEL NACH ","ZWANZIG NACH ","FÜNF VOR HALB ","HALB ","FÜNF NACH HALB ","ZWANZIG VOR ","VIERTEL VOR ","ZEHN VOR ","FÜNF VOR "};
+  float maxma=0;
+  for(int h=0;h<24;h++)for(int m=0;m<60;m++){int s=m/5; std::string e="ES IST "; 
+    if(s==0) e+=(h%12==1?std::string("EIN"):H[h%12])+std::string(" UHR"); else e+=P[s]+std::string(H[(h+(s>=5))%12]);
+    auto l=timeWords(h,m); auto g=readFrame(l); if(g!=e){printf("%d:%d '%s' statt '%s'\n",h,m,g.c_str(),e.c_str());return 1;}
+    Frame f;f.clear();f.words(l,WHITE); maxma=std::max(maxma,frameMilliamps(f,1)); if(argc>1&&h==3&&m%5==0)puts(g.c_str());}
+  printf("1440 Minuten ok, hoechster LED-Strom Uhrzeit %.0f mA\n",maxma);
+  // Matrix
+  for(int c=0;c<4;c++)for(int r=0;r<2;r++){bool seen[289]={};int py=-1,px=-1; int pos[289][2];
+    for(int y=0;y<17;y++)for(int x=0;x<17;x++){int i=ledIndex(y,x,Corner(c),Run(r),true);CHECK(i>=0&&i<289&&!seen[i]);seen[i]=1;pos[i][0]=y;pos[i][1]=x;}
+    for(int i=1;i<289;i++)CHECK(abs(pos[i][0]-pos[i-1][0])+abs(pos[i][1]-pos[i-1][1])==1);
+    CHECK(pos[0][0]==(c>=2?16:0)&&pos[0][1]==(c&1?16:0)); CHECK((pos[1][0]==pos[0][0])==(r==0)); (void)py;(void)px;}
+  // Strom: alles weiß
+  Frame w; for(auto&r:w.px)for(auto&p:r)p=WHITE;
+  for(int i=0;i<=100;i++){float s=limitScale(w,i/100.f);CHECK(frameMilliamps(w,s)<=2000);} 
+  printf("alles weiss: %.0f mA ungebremst, %.0f mA begrenzt\n",frameMilliamps(w,1),frameMilliamps(w,limitScale(w,1)));
+  // Wetter
+  // Stunden enden bei 7200, 10800, ... (= 2:00, 3:00, ... Uhr UTC); p/c = Wahrscheinlichkeit und Code
+  struct Hr{int p,c;};
+  auto J=[](std::string cur,std::vector<Hr> h){std::string t,p,c;for(size_t i=0;i<h.size();i++){std::string k=i?",":"";t+=k+std::to_string(7200+3600*i);p+=k+std::to_string(h[i].p);c+=k+std::to_string(h[i].c);}
+    return "{\"current\":{\"time\":1000,\"interval\":900,"+cur+"},\"hourly\":{\"time\":["+t+"],\"precipitation_probability\":["+p+"],\"weather_code\":["+c+"]}}";};
+  auto R=[&](std::string j,time_t now,bool page){Weather x;CHECK(parseWeather(j,now,x));return readFrame(weatherWords(x,page));};
+  const std::string sun=R"("temperature_2m":12.4,"weather_code":0,"is_day":1)";
+  const time_t t20=7200+1200,t40=7200+2400;  // 2:20 und 2:40 Uhr
+  std::vector<Hr> dry={{90,61},{0,0},{0,0},{0,0},{0,0},{0,0}};   // vergangene Stunde zählt nie
+  CHECK(R(J(sun,dry),t20,1)=="SONNIG");
+  for(int k=1;k<6;k++){auto h=dry;h[k]={50,61};
+    CHECK(R(J(sun,h),t20,0)=="SONNIG");
+    CHECK(R(J(sun,h),t20,1)==(k<=3?"REGEN MÖGLICH":"SONNIG"));   // bis 5:20: Stunden bis 3, 4, 5 Uhr
+    CHECK(R(J(sun,h),t40,1)==(k<=4?"REGEN MÖGLICH":"SONNIG"));   // bis 5:40: auch die bis 6 Uhr
+    h[k].p=49;CHECK(R(J(sun,h),t40,1)=="SONNIG");}
+  CHECK(R(J(sun,{{0,0},{95,61},{50,95},{90,61},{0,0},{0,0}}),t20,1)=="GEWITTER MÖGLICH");  // Vorrang
+  CHECK(R(J(sun,{{0,0},{95,61},{49,95},{90,61},{0,0},{0,0}}),t20,1)=="REGEN MÖGLICH");     // unter Schwelle
+  CHECK(R(J(sun,{{0,0},{60,61},{80,73},{0,0},{0,0},{0,0}}),t20,1)=="SCHNEEFALL MÖGLICH");
+  CHECK(R(J(R"("temperature_2m":-3.6,"weather_code":2,"is_day":1)",{{0,0},{60,3}}),t20,1)=="SCHNEEFALL MÖGLICH");
+  CHECK(R(J(R"("temperature_2m":9,"weather_code":80,"is_day":1)",{{0,0},{90,61}}),t20,1)=="REGEN");
+  // Sichtweite
+  auto V=[&](int code,const char*v){return R(J("\"temperature_2m\":5,\"weather_code\":"+std::to_string(code)+",\"is_day\":1,\"visibility\":"+v,dry),t20,0);};
+  for(int c=0;c<=3;c++){CHECK(V(c,"5000")=="DUNST");CHECK(V(c,"1000.0")=="DUNST");CHECK(V(c,"999")=="NEBEL");CHECK(V(c,"0")=="NEBEL");CHECK(V(c,"5001")!="DUNST");CHECK(V(c,"null")==V(c,"24000"));}
+  CHECK(V(0,"null")=="SONNIG");CHECK(V(45,"3000")=="NEBEL");CHECK(V(61,"3000")=="REGEN");
+  CHECK(R(J(sun+",\"visibility\":3000",{{0,0},{70,95}}),t20,1)=="GEWITTER MÖGLICH");
+  CHECK(parseVisibility(std::string(R"({"hourly":{"time":[7200],"visibility":[3200.0]}})"))==3200);
+  CHECK(parseVisibility(std::string(R"({"hourly":{"time":[7200],"visibility":[null]}})"))<0);
+  CHECK(parseVisibility(std::string(R"({"error":true})"))<0);CHECK(parseVisibility(std::string("<html>"))<0);
+  int codes[]={0,1,2,3,45,48,51,53,55,56,57,61,63,65,66,67,71,73,75,77,80,81,82,85,86,95,96,97,99};
+  for(int d=1;d>=0;d--)for(int c:codes){Weather x;x.code=c;x.day=d;auto s=readFrame(weatherWords(x,false));CHECK(s.size());if(argc>1)printf("%d/%d %s\n",c,d,s.c_str());}
+  {Weather x;CHECK(!parseWeather(std::string("{\"error\":true}"),0,x));CHECK(!parseWeather(std::string("<html>"),0,x));
+   CHECK(parseWeather(J(R"("temperature_2m":-0.4,"weather_code":0,"is_day":0)",dry),t20,x)&&x.temperature==0);}
+  // Temperatur: rechtsbündig, kein Gradzeichen, richtige Farbe
+  for(int t=-99;t<=99;t++){Frame f;f.clear();drawTemperature(f,t);int lo=99,hi=-1;for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=f.px[r][c];if(q.r||q.g||q.b){CHECK(r>=1&&r<=7);lo=std::min(lo,c);hi=std::max(hi,c);CHECK((q.r>0)==(t>=0)&&(q.b>0)==(t<=0));}}
+    CHECK(hi<=15&&hi>=14-(abs(t)%10==1));CHECK(abs(t)>9?(lo>=5&&lo<=6):lo>=11);}
+  // Zeitplan
+  PowerSchedule p;p.tick(21);CHECK(p.on);p.on=false;p.tick(21);CHECK(!p.on);p.on=true;p.tick(22);CHECK(!p.on);p.on=true;p.tick(23);p.tick(3);CHECK(p.on);p.tick(6);p.on=false;p.tick(7);CHECK(p.on);p.on=false;p.tick(12);CHECK(!p.on);p.tick(22);CHECK(!p.on);p.tick(7);CHECK(p.on);
+  // Helligkeit: Rauschen darf nichts ändern, echter Wechsel gleitet
+  {BrightnessControl b;srand(1);float lo=9,hi=-9,v=0;for(int i=0;i<3000;i++){v=b.update(400+rand()%81-40,.1);if(i>100){lo=std::min(lo,v);hi=std::max(hi,v);}}
+   CHECK(hi-lo<0.002);float prev=v,maxstep=0;for(int i=0;i<400;i++){v=b.update(800,.1);maxstep=std::max(maxstep,fabsf(v-prev));CHECK(v>=prev-1e-4);prev=v;}CHECK(v>.97);CHECK(maxstep<.03);
+   for(int i=0;i<400;i++)v=b.update(0,.1);CHECK(v<.06);}
+  // Gesten
+  auto run=[](int ms,auto fn,bool on){GestureDetector g;Gesture res=Gesture::None;int cnt=0;auto t=[&](Gesture x){if(x!=Gesture::None){res=x;cnt++;if(x==Gesture::Near)on=false;if(x==Gesture::Far)on=true;}};
+    for(int i=0;i<ms;i+=6){int s[4];fn(float(i)/ms,s);t(g.feed(s[0],s[1],s[2],s[3],1000+i,on));t(g.finish(1000+i,on));}
+    for(int i=0;i<200;i+=15)t(g.finish(1000+ms+i,on));CHECK(cnt<=1);return res;};
+  auto swipe=[](int a,int b){return [=](float p,int*s){float e=60+140*sinf(p*3.14159f);float k=.6f*(1-2*p);s[0]=s[1]=s[2]=s[3]=e*(1-.6f*fabsf(1-2*p)+0);s[a]=e*(1+k)*.6f;s[b]=e*(1-k)*.6f;};};
+  for(int ms:{120,250,500,900})for(bool on:{true,false}){// APDS-Konvention: steigt (L-R), geht die Hand nach rechts
+    auto a=run(ms,swipe(3,2),on),b=run(ms,swipe(2,3),on);if(a!=direction(1,0,GESTURE_ROTATION)||b!=direction(-1,0,GESTURE_ROTATION)){printf("Wischen %d ms: %s, %s\n",ms,gestureName(a),gestureName(b));return 1;}}
+  printf("wisch: %s / %s / %s\n",gestureName(run(300,swipe(3,2),1)),gestureName(run(300,swipe(2,3),1)),gestureName(run(300,swipe(0,1),1)));
+  auto push=[](float p,int*s){for(int i=0;i<4;i++)s[i]=35+180*sinf(p*3.14159f)+i;};
+  for(int ms:{300,800,2000,5000}){CHECK(run(ms,push,true)==Gesture::Near);CHECK(run(ms,push,false)==Gesture::Far);}
+  for(int k=0;k<4;k++){int c=0;for(int r=0;r<360;r+=90)c+=direction(k==0?70:k==1?-70:5,k==2?70:k==3?-70:5,r)==Gesture::Left;CHECK(c==1);}
+  if(argc>1&&std::string(argv[1])=="dump"){auto d=[](Frame&f){for(auto&r:f.px){for(auto&q:r)fprintf(stderr,"%d,%d,%d ",q.r,q.g,q.b);fprintf(stderr,"\n");}};
+    Frame f;f.clear();f.words(timeWords(15,45),WHITE);d(f);Weather x;x.temperature=12;x.hint=true;for(int k=0;k<2;k++){f.clear();drawTemperature(f,12);f.words(weatherWords(x,k),WHITE);d(f);}
+    f.clear();drawTemperature(f,-7);x.code=73;f.words(weatherWords(x,0),WHITE);d(f);}
+  puts("ALLE TESTS OK");
+}
