@@ -37,6 +37,9 @@ enum Run { WAAGERECHT, SENKRECHT };
 #define NTP_1 "de.pool.ntp.org"
 #define NTP_2 "pool.ntp.org"
 
+// ---------- Übergänge ----------
+#define CHANGE_MS 500             // Überblenden, wenn Wörter oder Temperatur wechseln
+
 // ---------- Wetter ----------
 #define WEATHER_LAT "48.137"      // München
 #define WEATHER_LON "11.575"

@@ -82,6 +82,17 @@ int main(int argc,char**argv){
      float s=limitScale(f,1);if(t>=-20&&t<=40&&s<low){low=s;wt=t;worst=frameMilliamps(f,1);}}
    printf("Wetter-Strom, -20 bis 40 Grad: hoechstens %.0f mA (bei %d Grad), gedimmt auf %.0f %%\n",worst,wt,low*100);
    for(int t:{-5,0,3,8,12,23,28}){Weather x;Frame f;f.clear();drawTemperature(f,t);f.words(weatherWords(x,0),WHITE);printf("  %d SONNIG: %.0f mA, %.0f %%\n",t,frameMilliamps(f,1),100*limitScale(f,1));}}
+  // Überblenden: gemeinsame Wörter stehen still, die anderen gehen gleichmäßig
+  {Frame a,b,f;CrossFade x;a.clear();a.words(timeWords(14,12),WHITE);b.clear();b.words(timeWords(14,13),WHITE);
+   f=a;x.apply(f,1000,true);CHECK(!memcmp(&f,&a,sizeof f)&&!x.active());f=a;x.apply(f,1010,false);CHECK(!memcmp(&f,&a,sizeof f)&&!x.active());
+   Frame prev=a;const float ia=frameMilliamps(a,1),ib=frameMilliamps(b,1);
+   for(uint32_t t=2000;t<=2000+CHANGE_MS+20;t+=12){f=b;x.apply(f,t,false);
+     for(int r=0;r<17;r++)for(int c=0;c<17;c++){int p=a.px[r][c].r,q=b.px[r][c].r,v=f.px[r][c].r,w=prev.px[r][c].r;if(p==q)CHECK(v==p);else{CHECK(q>p?v>=w:v<=w);CHECK(abs(v-w)<=8);}}
+     float i=frameMilliamps(f,1);CHECK(i<=std::max(ia,ib)+1);prev=f;}
+   CHECK(!memcmp(&f,&b,sizeof f)&&!x.active());
+   // Wechsel mitten im Überblenden springt nicht
+   f=a;x.apply(f,5000,false);f=a;x.apply(f,5000+CHANGE_MS/2,false);prev=f;f=b;x.apply(f,5000+CHANGE_MS/2+1,false);
+   for(int r=0;r<17;r++)for(int c=0;c<17;c++)CHECK(abs(f.px[r][c].r-prev.px[r][c].r)<=2);}
   // Ausschalt-Animation
   {Weather x;x.hint=true;Frame src[4],o;src[0].clear();src[0].words(timeWords(12,20),WHITE);src[1].clear();drawTemperature(src[1],28);src[1].words(weatherWords(x,1),WHITE);src[2].clear();drawTemperature(src[2],0);src[2].words(weatherWords(x,1),WHITE);src[3].clear();
    auto lit=[](Frame&f){int n=0;for(auto&r:f.px)for(auto&q:r)n+=(q.r|q.g|q.b)!=0;return n;};

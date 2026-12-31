@@ -159,6 +159,9 @@ inline float frameMilliamps(const Frame& f, float scale) {
 // Rechnet ohne Abrunden, damit das Ergebnis nie knapp über der Grenze landet.
 inline float limitScale(const Frame& f, float scale) {
   const float idle = LED_COUNT * LED_IDLE_MA;
-  const float ma = (frameMilliamps(f, 1) - idle) * scale;   // nur der helligkeitsabhängige Teil
+  uint32_t sum = 0;
+  for (auto& row : f.px)
+    for (auto& p : row) sum += p.r + p.g + p.b;
+  const float ma = sum * scale * LED_CHANNEL_MA / 255.0f;   // nur der helligkeitsabhängige Teil
   return idle + ma <= LED_LIMIT_MA ? scale : scale * (LED_LIMIT_MA - idle) / ma * 0.999f;
 }

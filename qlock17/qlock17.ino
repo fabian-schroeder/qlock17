@@ -24,6 +24,7 @@
 
 NeoPixelBus<NeoGrbFeature, NeoEsp8266Uart1Ws2812xMethod> strip(LED_COUNT);
 Frame timeFrame, weatherFrame, frame;
+CrossFade timeFade, weatherFade;
 Frame lastFrame;                // letztes Bild vor dem Ausschalten
 
 BrightnessControl brightnessControl;
@@ -139,7 +140,7 @@ bool fetchWeather() {
 void updateWeather() {
   const uint32_t now = millis();
   if (int32_t(now - nextWeatherMs) < 0 || WiFi.status() != WL_CONNECTED || !timeValid()) return;
-  if (turningOff || detector.active() || offsetNow != (showWeather ? N : 0)) return;   // Wischen nicht stören
+  if (turningOff || timeFade.active() || weatherFade.active() || detector.active() || offsetNow != (showWeather ? N : 0)) return;   // Wischen nicht stören
   const bool ok = fetchWeather();
   if (ok) { haveWeather = true; weatherMs = millis(); }
   nextWeatherMs = millis() + (ok ? WEATHER_INTERVAL_MIN * 60000UL : 60000UL);
@@ -202,10 +203,21 @@ void showFrame(float scale) {
   for (int r = 0; r < N; r++)
     for (int c = 0; c < N; c++) {
       const Rgb& p = frame.px[r][c];
-      strip.SetPixelColor(ledIndex(r, c),
+      const bool black = !(p.r | p.g | p.b);
+      strip.SetPixelColor(ledIndex(r, c), black ? RgbColor(0) :
                           RgbColor(uint8_t(p.r * scale), uint8_t(p.g * scale), uint8_t(p.b * scale)));
     }
   strip.Show();
+}
+
+void drawWeather(Frame& f, bool hintPage) {
+  f.clear();
+  if (haveWeather && millis() - weatherMs < WEATHER_STALE_MIN * 60000UL) {
+    drawTemperature(f, weather.temperature);
+    f.words(weatherWords(weather, hintPage), WHITE);
+  } else {
+    drawNoData(f);
+  }
 }
 
 void render() {
@@ -216,7 +228,8 @@ void render() {
   last = now;
 
   timeFrame.clear();
-  if (timeValid()) {
+  const bool haveTime = timeValid();
+  if (haveTime) {
     const time_t t = time(nullptr);
     struct tm lt;
     localtime_r(&t, &lt);
@@ -226,13 +239,19 @@ void render() {
     timeFrame.set(8, (now / 150) % N, WHITE);     // wandernder Punkt: warte auf die Zeit
   }
 
-  weatherFrame.clear();
-  if (haveWeather && now - weatherMs < WEATHER_STALE_MIN * 60000UL) {
-    drawTemperature(weatherFrame, weather.temperature);
-    weatherFrame.words(weatherWords(weather, ((now - pageStart) / WEATHER_PAGE_MS) & 1), WHITE);
-  } else {
-    drawNoData(weatherFrame);
+  // Beide Wetterbilder bekommen dieselbe Stromgrenze. Sonst würde die Temperatur beim Wechsel
+  // zum längeren Hinweis jedes Mal dunkler und wieder heller.
+  float weatherScale = brightness;
+  const int page = ((now - pageStart) / WEATHER_PAGE_MS) & 1;
+  for (int i = 0; i < 2; i++) {
+    drawWeather(weatherFrame, i == 0 ? !page : page);
+    weatherScale = min(weatherScale, limitScale(weatherFrame, brightness));
   }
+
+  // Nur sichtbare Änderungen überblenden
+  const bool off = !power.on || fade == 0;
+  timeFade.apply(timeFrame, now, off || !haveTime || offsetNow == N);
+  weatherFade.apply(weatherFrame, now, off || offsetNow == 0);
 
   const int target = showWeather ? N : 0;
   if (offsetNow != target) {
@@ -246,7 +265,8 @@ void render() {
     turningOff = false;
     fade = min(fade + dt * 2, 1.0f);              // in einer halben Sekunde einblenden
     lastFrame = frame;
-    showFrame(brightness * fade);
+    const float scale = brightness + (weatherScale - brightness) * offsetNow / N;
+    showFrame(scale * fade);
     return;
   }
   if (fade > 0) {                                 // gerade ausgeschaltet

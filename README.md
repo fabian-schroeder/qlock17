@@ -30,6 +30,7 @@ Werte in `config.h` ändern und noch einmal hochladen.
 ## Verhalten
 - Die Uhrzeit wird auf die nächsten fünf Minuten gerundet: „Viertel nach zwei“ steht von 14:13 bis 14:17.
 - Um 7 Uhr geht die Anzeige an, um 22 Uhr aus. Dazwischen schalten Gesten um, bis zum nächsten Schaltpunkt.
+- Wechseln Uhrzeit, Wetterwörter oder Temperatur, blenden nur die LEDs um, die sich ändern (`CHANGE_MS`).
 - Beim Ausschalten zieht sich das Bild wie bei einem alten Röhrenmonitor zusammen, blitzt auf und erlischt (`OFF_MS`).
 - Annähern, also die Hand eine halbe Sekunde nah vor den Sensor halten, schaltet die Anzeige um: an wird aus, aus wird an.
 - Eine Handbewegung löst nur eine Aktion aus, auch wenn die Hand länger davor bleibt.
