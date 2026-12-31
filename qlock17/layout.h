@@ -91,33 +91,40 @@ struct Frame {
   void words(const WordList& l, Rgb c) { for (int i = 0; i < l.n; i++) word(l.w[i], c); }
 };
 
-// Ziffern 5x7, höchstes Bit = linke Spalte
-constexpr int DIGIT_ROWS = 7, DIGIT_TOP = 1;   // oben bleibt eine Zeile frei
+// Fette Ziffern 7x9, höchstes Bit = linke Spalte
+constexpr int DIGIT_ROWS = 9, DIGIT_COLS = 7;
+constexpr int ONES_COL = N - 1 - DIGIT_COLS;          // rechts bleibt eine Spalte frei
+constexpr int TENS_COL = ONES_COL - 1 - DIGIT_COLS;
 constexpr uint8_t DIGITS[10][DIGIT_ROWS] = {
-  {14, 17, 17, 17, 17, 17, 14}, {4, 12, 4, 4, 4, 4, 14},     {14, 17, 1, 2, 4, 8, 31},
-  {14, 17, 1, 6, 1, 17, 14},    {2, 6, 10, 18, 31, 2, 2},    {31, 16, 30, 1, 1, 17, 14},
-  {6, 8, 16, 30, 17, 17, 14},   {31, 1, 2, 4, 8, 8, 8},      {14, 17, 17, 14, 17, 17, 14},
-  {14, 17, 17, 15, 1, 2, 12},
+  {127, 99, 99, 99, 99, 99, 99, 99, 127},  {60, 12, 12, 12, 12, 12, 12, 12, 63},
+  {127, 3, 3, 3, 127, 96, 96, 96, 127},    {127, 3, 3, 3, 127, 3, 3, 3, 127},
+  {99, 99, 99, 99, 127, 3, 3, 3, 3},       {127, 96, 96, 96, 127, 3, 3, 3, 127},
+  {127, 96, 96, 96, 127, 99, 99, 99, 127}, {127, 3, 3, 3, 3, 3, 3, 3, 3},
+  {127, 99, 99, 99, 127, 99, 99, 99, 127}, {127, 99, 99, 99, 127, 3, 3, 3, 127},
 };
 
-// Temperatur in den Zeilen 1 bis 7, die Wetterwörter beginnen in Zeile 10: rot = plus, weiß = null, blau = minus
+inline void drawDigit(Frame& f, int digit, int col, Rgb c) {
+  for (int r = 0; r < DIGIT_ROWS; r++)
+    for (int k = 0; k < DIGIT_COLS; k++)
+      if (DIGITS[digit][r] & (64 >> k)) f.set(r, col + k, c);
+}
+
+// Temperatur in den Zeilen 0 bis 8, die Wetterwörter beginnen in Zeile 10:
+// rot = plus, weiß = null, blau = minus
 inline void drawTemperature(Frame& f, int t) {
   const Rgb c = t > 0 ? RED : t < 0 ? BLUE : WHITE;
   int v = t < 0 ? -t : t;
   if (v > 99) v = 99;
-  const bool two = v > 9;
-  int x = two ? N - 12 : N - 6;   // rechtsbündig mit einer Spalte Rand
-  for (int pos = two ? 0 : 1; pos < 2; pos++, x += 6) {
-    const uint8_t* g = DIGITS[pos == 0 ? v / 10 : v % 10];
-    for (int r = 0; r < DIGIT_ROWS; r++)
-      for (int k = 0; k < 5; k++)
-        if (g[r] & (16 >> k)) f.set(DIGIT_TOP + r, x + k, c);
-  }
+  if (v > 9) drawDigit(f, v / 10, TENS_COL, c);
+  drawDigit(f, v % 10, ONES_COL, c);
 }
 
 // Zwei Striche an der Stelle der Ziffern, wenn keine aktuellen Wetterdaten da sind
 inline void drawNoData(Frame& f) {
-  for (int k = 0; k < 5; k++) { f.set(4, N - 12 + k, WHITE); f.set(4, N - 6 + k, WHITE); }
+  for (int k = 1; k < DIGIT_COLS - 1; k++) {
+    f.set(4, TENS_COL + k, WHITE);
+    f.set(4, ONES_COL + k, WHITE);
+  }
 }
 
 // Die Offset-Matrix: Bildposition -> Nummer der LED im Streifen
@@ -148,9 +155,10 @@ inline float frameMilliamps(const Frame& f, float scale) {
   return LED_COUNT * LED_IDLE_MA + sum * float(LED_CHANNEL_MA) / 255.0f;
 }
 
-// Senkt die Helligkeit so weit, dass das Bild unter der Stromgrenze bleibt
+// Senkt die Helligkeit so weit, dass das Bild unter der Stromgrenze bleibt.
+// Rechnet ohne Abrunden, damit das Ergebnis nie knapp über der Grenze landet.
 inline float limitScale(const Frame& f, float scale) {
   const float idle = LED_COUNT * LED_IDLE_MA;
-  const float ma = frameMilliamps(f, scale);
-  return ma <= LED_LIMIT_MA ? scale : scale * (LED_LIMIT_MA - idle) / (ma - idle) * 0.999f;
+  const float ma = (frameMilliamps(f, 1) - idle) * scale;   // nur der helligkeitsabhängige Teil
+  return idle + ma <= LED_LIMIT_MA ? scale : scale * (LED_LIMIT_MA - idle) / ma * 0.999f;
 }
