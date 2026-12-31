@@ -8,6 +8,7 @@
 #include "../qlock17/control.h"
 #include "../qlock17/weather.h"
 #include "../qlock17/gesture.h"
+#include "../qlock17/effects.h"
 #define CHECK(x) do{ if(!(x)){printf("FEHLER Zeile %d: %s\n",__LINE__,#x); exit(1);} }while(0)
 const std::u32string G[17]={U"FGNTHYNAÖPQOZISUP",U"EVESFISTUAHJTACBE",U"HCSJNLDREIVIERTEL",U"IZEHNÖFÜNFZWANZIG",U"QURJHSYBIÜGSWVOCW",U"NACHÖDVORPVTHALBL",U"UTZWÖLFEINSZRKSAD",U"ANFBRHJSIEBENWVWI",U"ZZWEIELFÜNFNEUNYP",U"ODREIPVIERFÄZEHNÄ",U"NEBELÜLMFUÄTEILSX",U"ACHTSECHSDUNSTXQN",U"MEISTZHEITEREGENA",U"SCHNEEFALLUHRFATV",U"KSONNIGKSGEWITTER",U"SWBÖSCBEWÖLKTETUG",U"MGRAUPELÄMÖGLICHL"};
 std::string u8(char32_t c){std::string s; if(c<128)s+=char(c); else{s+=char(0xC0|c>>6);s+=char(0x80|(c&63));} return s;}
@@ -81,6 +82,16 @@ int main(int argc,char**argv){
      float s=limitScale(f,1);if(t>=-20&&t<=40&&s<low){low=s;wt=t;worst=frameMilliamps(f,1);}}
    printf("Wetter-Strom, -20 bis 40 Grad: hoechstens %.0f mA (bei %d Grad), gedimmt auf %.0f %%\n",worst,wt,low*100);
    for(int t:{-5,0,3,8,12,23,28}){Weather x;Frame f;f.clear();drawTemperature(f,t);f.words(weatherWords(x,0),WHITE);printf("  %d SONNIG: %.0f mA, %.0f %%\n",t,frameMilliamps(f,1),100*limitScale(f,1));}}
+  // Ausschalt-Animation
+  {Weather x;x.hint=true;Frame src[4],o;src[0].clear();src[0].words(timeWords(12,20),WHITE);src[1].clear();drawTemperature(src[1],28);src[1].words(weatherWords(x,1),WHITE);src[2].clear();drawTemperature(src[2],0);src[2].words(weatherWords(x,1),WHITE);src[3].clear();
+   auto lit=[](Frame&f){int n=0;for(auto&r:f.px)for(auto&q:r)n+=(q.r|q.g|q.b)!=0;return n;};
+   for(auto&s:src){CHECK(crtOff(o,s,0)==1&&!memcmp(&o,&s,sizeof o));int prev=289;float pl=9;
+     for(int i=0;i<=1000;i++){float p=i/1000.f,l=crtOff(o,s,p);int n=lit(o);CHECK(l>=0&&l<=1.5f);
+       for(int r=0;r<17;r++)for(int c=0;c<17;c++)if((o.px[r][c].r|o.px[r][c].g|o.px[r][c].b)&&p>=.31f)CHECK(r==8);
+       if(p>=.31f&&p<.41f)CHECK(n==17);if(p>=.41f&&p<1){CHECK(n<=prev&&n>=1&&n%2==1);CHECK(o.px[8][8].r==255);}if(p>=.67f&&p<1){CHECK(n==1&&l<=pl);}prev=n;pl=l;
+       for(float b:{.05f,.5f,1.f}){float sc=std::min(b*l,1.f);CHECK(frameMilliamps(o,limitScale(o,sc))<=LED_LIMIT_MA);}}
+     CHECK(crtOff(o,s,1)==0&&lit(o)==0);CHECK(crtOff(o,s,5)==0&&lit(o)==0);}
+   if(argc>1)for(float p:{0.f,.15f,.25f,.3f,.35f,.5f,.6f,.7f,.95f}){float l=crtOff(o,src[1],p);printf("p=%.2f Faktor %.2f\n",p,l);for(auto&r:o.px){for(auto&q:r)putchar((q.r|q.g|q.b)?(q.g?'W':'r'):'.');puts("");}}}
   // Zeitplan
   PowerSchedule p;p.tick(21);CHECK(p.on);p.on=false;p.tick(21);CHECK(!p.on);p.on=true;p.tick(22);CHECK(!p.on);p.on=true;p.tick(23);p.tick(3);CHECK(p.on);p.tick(6);p.on=false;p.tick(7);CHECK(p.on);p.on=false;p.tick(12);CHECK(!p.on);p.tick(22);CHECK(!p.on);p.tick(7);CHECK(p.on);
   // Helligkeit: Rauschen darf nichts ändern, echter Wechsel gleitet

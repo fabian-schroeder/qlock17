@@ -10,6 +10,7 @@
 
 #include "config.h"
 #include "control.h"
+#include "effects.h"
 #include "gesture.h"
 #include "layout.h"
 #include "sensors.h"
@@ -23,6 +24,7 @@
 
 NeoPixelBus<NeoGrbFeature, NeoEsp8266Uart1Ws2812xMethod> strip(LED_COUNT);
 Frame timeFrame, weatherFrame, frame;
+Frame lastFrame;                // letztes Bild vor dem Ausschalten
 
 BrightnessControl brightnessControl;
 PowerSchedule power;
@@ -34,7 +36,10 @@ volatile bool ntpSynced = false;
 uint32_t lastNtpMs = 0, lastRtcMs = 0, weatherMs = 0, nextWeatherMs = 0;
 int lightRaw = 0;
 float brightness = BRIGHTNESS_MIN;
-float fade = 0;                 // weiches Ein- und Ausschalten, 0..1
+float fade = 0;                 // weiches Einschalten, 0..1
+bool turningOff = false;        // Ausschalt-Animation läuft
+uint32_t offStart = 0;
+float offLevel = 0;
 
 bool showWeather = false;       // gewählter Screen
 int offsetNow = 0, offsetFrom = 0;
@@ -134,7 +139,7 @@ bool fetchWeather() {
 void updateWeather() {
   const uint32_t now = millis();
   if (int32_t(now - nextWeatherMs) < 0 || WiFi.status() != WL_CONNECTED || !timeValid()) return;
-  if (detector.active() || offsetNow != (showWeather ? N : 0)) return;   // Wischen nicht stören
+  if (turningOff || detector.active() || offsetNow != (showWeather ? N : 0)) return;   // Wischen nicht stören
   const bool ok = fetchWeather();
   if (ok) { haveWeather = true; weatherMs = millis(); }
   nextWeatherMs = millis() + (ok ? WEATHER_INTERVAL_MIN * 60000UL : 60000UL);
@@ -153,6 +158,7 @@ void handleGesture(Gesture g) {
           Serial.printf("  War das von rechts nach links? Dann GESTURE_ROTATION %d\n", rot);
     return;
   }
+  if (turningOff) return;        // erst fertig ausschalten
   if (g == Gesture::Near) power.on = !power.on;   // gilt bis zum nächsten Schaltpunkt
   const bool toWeather = g == Gesture::Left, toTime = g == Gesture::Right;
   if (power.on && ((toWeather && !showWeather) || (toTime && showWeather))) {
@@ -232,9 +238,23 @@ void render() {
   }
   compose(frame, timeFrame, weatherFrame, offsetNow);
 
-  fade += power.on ? dt * 2 : -dt * 2;            // halbe Sekunde ein- und ausblenden
-  fade = constrain(fade, 0.0f, 1.0f);
-  showFrame(brightness * fade);
+  if (power.on) {
+    turningOff = false;
+    fade = min(fade + dt * 2, 1.0f);              // in einer halben Sekunde einblenden
+    lastFrame = frame;
+    showFrame(brightness * fade);
+    return;
+  }
+  if (fade > 0) {                                 // gerade ausgeschaltet
+    turningOff = true;
+    offStart = now;
+    offLevel = fade;
+    fade = 0;
+  }
+  const float p = turningOff ? float(now - offStart) / OFF_MS : 1.0f;
+  if (p >= 1) turningOff = false;
+  const float level = crtOff(frame, lastFrame, p);
+  showFrame(min(brightness * offLevel * level, 1.0f));
 }
 
 // ---------- Testmodus ----------

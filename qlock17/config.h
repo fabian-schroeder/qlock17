@@ -30,6 +30,7 @@ enum Run { WAAGERECHT, SENKRECHT };
 #define BRIGHTNESS_GLIDE_S 1.5f   // so weich gleitet die Helligkeit zum neuen Wert
 
 // ---------- Zeitplan ----------
+#define OFF_MS   600              // Dauer der Röhrenmonitor-Animation beim Ausschalten
 #define HOUR_ON   7
 #define HOUR_OFF 22
 #define TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"   // Deutschland mit Sommerzeit
