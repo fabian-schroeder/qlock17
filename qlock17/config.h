@@ -24,7 +24,7 @@ enum Run { WAAGERECHT, SENKRECHT };
 #define LIGHT_RAW_DARK    70
 #define LIGHT_RAW_BRIGHT  500
 #define BRIGHTNESS_MIN    0.04f   // im Dunkeln, 1.0 = volle Helligkeit
-#define BRIGHTNESS_MAX    1.0f    // bei Tageslicht
+#define BRIGHTNESS_MAX    0.5f    // bei Tageslicht
 #define LIGHT_SMOOTH_S    4.0f    // Mittelung des Messwerts in Sekunden
 #define LIGHT_DEADBAND    0.06f   // kleinere Änderungen (6 %) werden ignoriert
 #define BRIGHTNESS_GLIDE_S 1.5f   // so weich gleitet die Helligkeit zum neuen Wert
