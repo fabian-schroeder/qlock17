@@ -138,13 +138,13 @@ inline int ledIndex(int row, int col, Corner corner = FIRST_LED_CORNER, Run run 
   return line * N + pos;
 }
 
-// Beide Screens liegen nebeneinander (34 x 17). offset 0 = Uhrzeit, 17 = Wetter.
-inline void compose(Frame& out, const Frame& left, const Frame& right, int offset) {
-  for (int r = 0; r < N; r++)
-    for (int c = 0; c < N; c++) {
-      const int x = c + offset;
-      out.px[r][c] = x < N ? left.px[r][x] : right.px[r][x - N];
-    }
+// Die Screens liegen nebeneinander (51 x 17): offset 0 = Uhrzeit, 17 = Wetter, 34 = Mond.
+constexpr int SCREENS = 3;
+inline void compose(Frame& out, const Frame* const screens[SCREENS], int offset) {
+  for (int c = 0; c < N; c++) {
+    const int x = c + offset;
+    for (int r = 0; r < N; r++) out.px[r][c] = screens[x / N]->px[r][x % N];
+  }
 }
 
 // Geschätzter LED-Strom in mA, wenn das Bild mit "scale" gedimmt wird
@@ -164,4 +164,16 @@ inline float limitScale(const Frame& f, float scale) {
     for (auto& p : row) sum += p.r + p.g + p.b;
   const float ma = sum * scale * LED_CHANNEL_MA / 255.0f;   // nur der helligkeitsabhängige Teil
   return idle + ma <= LED_LIMIT_MA ? scale : scale * (LED_LIMIT_MA - idle) / ma * 0.999f;
+}
+
+// Dasselbe, wenn jede Spalte eine eigene Helligkeit hat. Rückgabe: Faktor für alle Spalten
+inline float limitFactor(const Frame& f, const float scale[N]) {
+  float ma = 0;
+  for (int c = 0; c < N; c++) {
+    uint32_t sum = 0;
+    for (int r = 0; r < N; r++) sum += f.px[r][c].r + f.px[r][c].g + f.px[r][c].b;
+    ma += sum * scale[c] * LED_CHANNEL_MA / 255.0f;
+  }
+  const float allowed = LED_LIMIT_MA - LED_COUNT * LED_IDLE_MA;
+  return ma <= allowed ? 1 : allowed / ma * 0.999f;
 }

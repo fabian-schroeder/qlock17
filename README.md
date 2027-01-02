@@ -1,6 +1,6 @@
 # qlock17
 
-Wortuhr mit Wetteranzeige für den Adafruit (Feather) HUZZAH ESP8266, 17 x 17 WS2812B an Pin 2, DS3231 und APDS-9960 an SDA/SCL, Lichtsensor am ADC.
+Wortuhr mit Wetteranzeige und Mondkalender für den Adafruit (Feather) HUZZAH ESP8266, 17 x 17 WS2812B an Pin 2, DS3231 und APDS-9960 an SDA/SCL, Lichtsensor am ADC.
 
 ## Einrichten in der Arduino IDE
 1. Unter „Einstellungen > Zusätzliche Boardverwalter-URLs“ eintragen: `https://arduino.esp8266.com/stable/package_esp8266com_index.json`
@@ -28,6 +28,8 @@ Seriellen Monitor mit 115200 Baud öffnen und `t` senden (`n` beendet den Test).
 Werte in `config.h` ändern und noch einmal hochladen.
 
 ## Verhalten
+- Drei Screens liegen nebeneinander: Uhrzeit, Wetter, Mond. Nach links wischen geht einen weiter, nach rechts einen zurück.
+- Der Mond zeigt die aktuelle Phase. Sie wird aus dem Datum berechnet, ohne Internet, und kann bis zu 14 Stunden abweichen. Helligkeit: `MOON_MAX` und `MOON_DARK`.
 - Die Uhrzeit wird auf die nächsten fünf Minuten gerundet: „Viertel nach zwei“ steht von 14:13 bis 14:17.
 - Um 7 Uhr geht die Anzeige an, um 22 Uhr aus. Dazwischen schalten Gesten um, bis zum nächsten Schaltpunkt.
 - Wechseln Uhrzeit, Wetterwörter oder Temperatur, blenden nur die LEDs um, die sich ändern (`CHANGE_MS`).

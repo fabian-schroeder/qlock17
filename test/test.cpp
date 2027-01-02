@@ -9,6 +9,7 @@
 #include "../qlock17/weather.h"
 #include "../qlock17/gesture.h"
 #include "../qlock17/effects.h"
+#include "../qlock17/moon.h"
 #define CHECK(x) do{ if(!(x)){printf("FEHLER Zeile %d: %s\n",__LINE__,#x); exit(1);} }while(0)
 const std::u32string G[17]={U"FGNTHYNAÖPQOZISUP",U"EVESFISTUAHJTACBE",U"HCSJNLDREIVIERTEL",U"IZEHNÖFÜNFZWANZIG",U"QURJHSYBIÜGSWVOCW",U"NACHÖDVORPVTHALBL",U"UTZWÖLFEINSZRKSAD",U"ANFBRHJSIEBENWVWI",U"ZZWEIELFÜNFNEUNYP",U"ODREIPVIERFÄZEHNÄ",U"NEBELÜLMFUÄTEILSX",U"ACHTSECHSDUNSTXQN",U"MEISTZHEITEREGENA",U"SCHNEEFALLUHRFATV",U"KSONNIGKSGEWITTER",U"SWBÖSCBEWÖLKTETUG",U"MGRAUPELÄMÖGLICHL"};
 std::string u8(char32_t c){std::string s; if(c<128)s+=char(c); else{s+=char(0xC0|c>>6);s+=char(0x80|(c&63));} return s;}
@@ -82,6 +83,22 @@ int main(int argc,char**argv){
      float s=limitScale(f,1);if(t>=-20&&t<=40&&s<low){low=s;wt=t;worst=frameMilliamps(f,1);}}
    printf("Wetter-Strom, -20 bis 40 Grad: hoechstens %.0f mA (bei %d Grad), gedimmt auf %.0f %%\n",worst,wt,low*100);
    for(int t:{-5,0,3,8,12,23,28}){Weather x;Frame f;f.clear();drawTemperature(f,t);f.words(weatherWords(x,0),WHITE);printf("  %d SONNIG: %.0f mA, %.0f %%\n",t,frameMilliamps(f,1),100*limitScale(f,1));}}
+  // Mond
+  {CHECK(moonAge(MOON_EPOCH)<.001f);CHECK(fabsf(moonAge(MOON_EPOCH+86400*10)-10)<.001f);CHECK(moonAge(MOON_EPOCH-86400)>28.5f);
+   CHECK(fabsf(moonAge(1800627600)-14.3f)<1.1f);      // Vollmond 22.1.2027
+   Frame m;int n=0;drawMoon(m,MOON_MONTH/2,25);for(auto&r:m.px)for(auto&q:r){n+=q.r>0;CHECK(q.r==0||q.r==255);}CHECK(n==225);
+   drawMoon(m,0,25);for(auto&r:m.px)for(auto&q:r)CHECK(q.r==0||q.r==25);
+   float prev=-1;for(float a=0;a<MOON_MONTH;a+=.05f){drawMoon(m,a,25);float l=0,ri=0,sum=0;for(int r=0;r<17;r++)for(int c=0;c<17;c++){int v=m.px[r][c].r;CHECK(m.px[16-r][c].r==v);sum+=v;(c<8?l:ri)+=c==8?0:v;}
+     if(a>1&&a<13)CHECK(ri>l);if(a>17&&a<28)CHECK(l>ri);if(a<MOON_MONTH/2)CHECK(sum>=prev-1);else CHECK(sum<=prev+1);prev=sum;
+     // beleuchtete Fläche stimmt mit der Formel überein
+     float lit=(sum/225-25)/230,want=(1-cosf(2*M_PI*a/MOON_MONTH))/2;if(a>.5f&&a<MOON_MONTH-.5f)CHECK(fabsf(lit-want)<.05f);}
+   for(float b=.01f;b<=.5f;b+=.003f){float s=std::min(b,MOON_MAX);int d=moonDark(s);CHECK(int(d*s)>=1);if(b>=.04f)CHECK(int(255*s)>=6*int(d*s));drawMoon(m,14.7f,d);CHECK(limitScale(m,s)==s);}
+   drawMoon(m,MOON_MONTH/2,25);printf("Vollmond: %.0f mA\n",frameMilliamps(m,MOON_MAX));
+   // Wischen: jede Spalte behält die Helligkeit ihres Screens, Strom bleibt begrenzt
+   Frame t,w,o;t.clear();t.words(timeWords(12,20),WHITE);w.clear();drawTemperature(w,0);Weather x;x.hint=true;w.words(weatherWords(x,1),WHITE);const Frame*const sc[3]={&t,&w,&m};
+   for(float b:{.04f,.5f,1.f}){float ss[3]={b,limitScale(w,b),std::min(b,MOON_MAX)};for(int off=0;off<=34;off++){compose(o,sc,off);float col[17];for(int c=0;c<17;c++)col[c]=ss[(c+off)/17];float k=limitFactor(o,col),ma=289;
+      for(int r=0;r<17;r++)for(int c=0;c<17;c++){auto q=o.px[r][c];ma+=(int(q.r*col[c]*k)+int(q.g*col[c]*k)+int(q.b*col[c]*k))*20/255.f;}CHECK(ma<=LED_LIMIT_MA);if(b<=.5f&&off%17==0)CHECK(k==1);
+      if(off==0)CHECK(!memcmp(&o,&t,sizeof o));if(off==17)CHECK(!memcmp(&o,&w,sizeof o));if(off==34)CHECK(!memcmp(&o,&m,sizeof o));}}}
   // Überblenden: gemeinsame Wörter stehen still, die anderen gehen gleichmäßig
   {Frame a,b,f;CrossFade x;a.clear();a.words(timeWords(14,12),WHITE);b.clear();b.words(timeWords(14,13),WHITE);
    f=a;x.apply(f,1000,true);CHECK(!memcmp(&f,&a,sizeof f)&&!x.active());f=a;x.apply(f,1010,false);CHECK(!memcmp(&f,&a,sizeof f)&&!x.active());
@@ -96,19 +113,19 @@ int main(int argc,char**argv){
   // Ausschalt-Animation
   {Weather x;x.hint=true;Frame src[4],o;src[0].clear();src[0].words(timeWords(12,20),WHITE);src[1].clear();drawTemperature(src[1],28);src[1].words(weatherWords(x,1),WHITE);src[2].clear();drawTemperature(src[2],0);src[2].words(weatherWords(x,1),WHITE);src[3].clear();
    auto lit=[](Frame&f){int n=0;for(auto&r:f.px)for(auto&q:r)n+=(q.r|q.g|q.b)!=0;return n;};
-   for(auto&s:src){CHECK(crtOff(o,s,0)==1&&!memcmp(&o,&s,sizeof o));int prev=289;float pl=9;
-     for(int i=0;i<=1000;i++){float p=i/1000.f,l=crtOff(o,s,p);int n=lit(o);CHECK(l>=0&&l<=1.5f);
+   for(auto&s:src){CHECK(crtOff(o,s,0,1,1.5f)==1&&!memcmp(&o,&s,sizeof o));int prev=289;float pl=9;
+     for(int i=0;i<=1000;i++){float p=i/1000.f,l=crtOff(o,s,p,1,1.5f);int n=lit(o);CHECK(l>=0&&l<=1.5f);
        for(int r=0;r<17;r++)for(int c=0;c<17;c++)if((o.px[r][c].r|o.px[r][c].g|o.px[r][c].b)&&p>=.31f)CHECK(r==8);
        if(p>=.31f&&p<.41f)CHECK(n==17);if(p>=.41f&&p<1){CHECK(n<=prev&&n>=1&&n%2==1);CHECK(o.px[8][8].r==255);}if(p>=.67f&&p<1){CHECK(n==1&&l<=pl);}prev=n;pl=l;
        for(float b:{.05f,.5f,1.f}){float sc=std::min(b*l,1.f);CHECK(frameMilliamps(o,limitScale(o,sc))<=LED_LIMIT_MA);}}
-     CHECK(crtOff(o,s,1)==0&&lit(o)==0);CHECK(crtOff(o,s,5)==0&&lit(o)==0);}
-   if(argc>1)for(float p:{0.f,.15f,.25f,.3f,.35f,.5f,.6f,.7f,.95f}){float l=crtOff(o,src[1],p);printf("p=%.2f Faktor %.2f\n",p,l);for(auto&r:o.px){for(auto&q:r)putchar((q.r|q.g|q.b)?(q.g?'W':'r'):'.');puts("");}}}
+     CHECK(crtOff(o,s,1,1,1.5f)==0&&lit(o)==0);CHECK(crtOff(o,s,5,1,1.5f)==0&&lit(o)==0);}
+   if(argc>1)for(float p:{0.f,.15f,.25f,.3f,.35f,.5f,.6f,.7f,.95f}){float l=crtOff(o,src[1],p,1,1.5f);printf("p=%.2f Faktor %.2f\n",p,l);for(auto&r:o.px){for(auto&q:r)putchar((q.r|q.g|q.b)?(q.g?'W':'r'):'.');puts("");}}}
   // Zeitplan
   PowerSchedule p;p.tick(21);CHECK(p.on);p.on=false;p.tick(21);CHECK(!p.on);p.on=true;p.tick(22);CHECK(!p.on);p.on=true;p.tick(23);p.tick(3);CHECK(p.on);p.tick(6);p.on=false;p.tick(7);CHECK(p.on);p.on=false;p.tick(12);CHECK(!p.on);p.tick(22);CHECK(!p.on);p.tick(7);CHECK(p.on);
   // Helligkeit: Rauschen darf nichts ändern, echter Wechsel gleitet
-  {BrightnessControl b;srand(1);float lo=9,hi=-9,v=0;for(int i=0;i<3000;i++){v=b.update(400+rand()%81-40,.1);if(i>100){lo=std::min(lo,v);hi=std::max(hi,v);}}
-   CHECK(hi-lo<0.002);float prev=v,maxstep=0;for(int i=0;i<400;i++){v=b.update(800,.1);maxstep=std::max(maxstep,fabsf(v-prev));CHECK(v>=prev-1e-4);prev=v;}CHECK(v>.97);CHECK(maxstep<.03);
-   for(int i=0;i<400;i++)v=b.update(0,.1);CHECK(v<.06);}
+  {BrightnessControl b;srand(1);float lo=9,hi=-9,v=0;for(int i=0;i<3000;i++){v=b.update((LIGHT_RAW_DARK+LIGHT_RAW_BRIGHT)/2+rand()%81-40,.1);if(i>100){lo=std::min(lo,v);hi=std::max(hi,v);}}
+   CHECK(hi-lo<0.002);float prev=v,maxstep=0;for(int i=0;i<400;i++){v=b.update(LIGHT_RAW_BRIGHT,.1);maxstep=std::max(maxstep,fabsf(v-prev));CHECK(v>=prev-1e-4);prev=v;}CHECK(v>.97*BRIGHTNESS_MAX);CHECK(maxstep<.03);
+   for(int i=0;i<400;i++)v=b.update(0,.1);CHECK(v<BRIGHTNESS_MIN+.01);}
   // Gesten
   auto run=[](int ms,auto fn){GestureDetector g;Gesture res=Gesture::None;int cnt=0;auto t=[&](Gesture x){if(x!=Gesture::None){res=x;cnt++;}};
     for(int i=0;i<ms;i+=6){int s[4];fn(float(i)/ms,s);t(g.feed(s[0],s[1],s[2],s[3],1000+i));t(g.finish(1000+i));}
@@ -130,6 +147,6 @@ int main(int argc,char**argv){
   for(int k=0;k<4;k++){int c=0;for(int r=0;r<360;r+=90)c+=direction(k==0?70:k==1?-70:5,k==2?70:k==3?-70:5,r)==Gesture::Left;CHECK(c==1);}
   if(argc>1&&std::string(argv[1])=="dump"){auto d=[](Frame&f){for(auto&r:f.px){for(auto&q:r)fprintf(stderr,"%d,%d,%d ",q.r,q.g,q.b);fprintf(stderr,"\n");}};
     Frame f;f.clear();f.words(timeWords(15,45),WHITE);d(f);Weather x;x.temperature=12;x.hint=true;for(int k=0;k<2;k++){f.clear();drawTemperature(f,23);f.words(weatherWords(x,k),WHITE);d(f);}
-    f.clear();drawTemperature(f,-7);x.code=73;f.words(weatherWords(x,0),WHITE);d(f);}
+    f.clear();drawTemperature(f,-7);x.code=73;f.words(weatherWords(x,0),WHITE);d(f);drawMoon(f,moonAge(1798889857),25);d(f);drawMoon(f,10.5f,25);d(f);}
   puts("ALLE TESTS OK");
 }

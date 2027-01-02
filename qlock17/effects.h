@@ -49,10 +49,10 @@ class CrossFade {
 };
 
 // Zeichnet ein Bild der Ausschalt-Animation. last = letztes Bild vor dem Ausschalten, p = 0 (Start) bis 1
-// (dunkel). Rückgabe: Faktor für die Helligkeit.
-inline float crtOff(Frame& out, const Frame& last, float p) {
+// (dunkel). imageScale = Helligkeit des letzten Bilds, flashScale = Helligkeit des Blitzes.
+// Rückgabe: Helligkeit für dieses Bild.
+inline float crtOff(Frame& out, const Frame& last, float p, float imageScale, float flashScale) {
   constexpr float SQUEEZED = 0.31f, FLASHED = 0.41f, DOT = 0.66f;   // Enden der ersten drei Phasen
-  constexpr float FLASH = 1.5f;                                     // Blitz etwas heller als das Bild
   constexpr int MID = N / 2;
   out.clear();
   if (p >= 1) return 0;
@@ -69,15 +69,15 @@ inline float crtOff(Frame& out, const Frame& last, float p) {
                         uint8_t(s.b + (255 - s.b) * q)});
       }
     }
-    return 1;
+    return imageScale;
   }
 
   int half = MID;                // 2. volle Linie blitzt auf
-  float level = FLASH;
+  float level = flashScale;
   if (p >= DOT) {                // 4. Punkt glimmt nach
     const float q = (p - DOT) / (1 - DOT);
     half = 0;
-    level = FLASH * (1 - q) * (1 - q);
+    level = flashScale * (1 - q) * (1 - q);
   } else if (p >= FLASHED) {     // 3. Linie zieht sich zum Punkt zusammen
     half = int(lroundf(MID * (1 - (p - FLASHED) / (DOT - FLASHED))));
   }

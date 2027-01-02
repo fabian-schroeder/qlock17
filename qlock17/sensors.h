@@ -55,12 +55,12 @@ inline const char* lineState(uint8_t pin) {
 
 inline void scan(bool swap) {
   begin(swap);
-  Serial.printf("  %s:", swap ? "SDA/SCL vertauscht" : "SDA=4, SCL=5");
+  Serial.printf_P(PSTR("  %s:"), swap ? "SDA/SCL vertauscht" : "SDA=4, SCL=5");
   int found = 0;
   for (uint8_t a = 8; a < 0x78; a++)
     if (ping(a)) {
       found++;
-      Serial.printf(" 0x%02X%s", a, a == 0x68 ? " (DS3231)" : a == 0x39 ? " (Gestensensor)"
+      Serial.printf_P(PSTR(" 0x%02X%s"), a, a == 0x68 ? " (DS3231)" : a == 0x39 ? " (Gestensensor)"
                                    : a == 0x57 ? " (Speicher auf dem Uhrenmodul)" : "");
     }
   Serial.println(found ? "" : " nichts gefunden");
@@ -70,8 +70,8 @@ inline void scan(bool swap) {
 inline void diagnose() {
   const bool before = swapped;
   Serial.println(F("I2C-Pruefung:"));
-  Serial.printf("  Pin 4 (SDA): %s\n", lineState(PIN_SDA));
-  Serial.printf("  Pin 5 (SCL): %s\n", lineState(PIN_SCL));
+  Serial.printf_P(PSTR("  Pin 4 (SDA): %s\n"), lineState(PIN_SDA));
+  Serial.printf_P(PSTR("  Pin 5 (SCL): %s\n"), lineState(PIN_SCL));
   scan(false);
   scan(true);
   begin(before);

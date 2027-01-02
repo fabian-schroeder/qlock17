@@ -13,6 +13,7 @@
 #include "effects.h"
 #include "gesture.h"
 #include "layout.h"
+#include "moon.h"
 #include "sensors.h"
 #include "weather.h"
 
@@ -23,9 +24,9 @@
 #endif
 
 NeoPixelBus<NeoGrbFeature, NeoEsp8266Uart1Ws2812xMethod> strip(LED_COUNT);
-Frame timeFrame, weatherFrame, frame;
+Frame timeFrame, weatherFrame, moonFrame;
+Frame frame;                    // sichtbares Bild, nach dem Ausschalten das letzte davor
 CrossFade timeFade, weatherFade;
-Frame lastFrame;                // letztes Bild vor dem Ausschalten
 
 BrightnessControl brightnessControl;
 PowerSchedule power;
@@ -40,9 +41,10 @@ float brightness = BRIGHTNESS_MIN;
 float fade = 0;                 // weiches Einschalten, 0..1
 bool turningOff = false;        // Ausschalt-Animation läuft
 uint32_t offStart = 0;
-float offLevel = 0;
+float offImage = 0, offFlash = 0;   // Helligkeiten der Ausschalt-Animation
 
-bool showWeather = false;       // gewählter Screen
+enum { TIME, WEATHER, MOON };
+int screen = TIME;              // gewählter Screen
 int offsetNow = 0, offsetFrom = 0;
 uint32_t swipeStart = 0, pageStart = 0;
 
@@ -77,7 +79,7 @@ void checkSensors(bool force = false) {
     else if (const time_t t = Rtc::read()) setSystemTime(t);
   }
   if (force || rtcFound != hadRtc || apdsFound != hadApds)
-    Serial.printf("DS3231 %s, Gestensensor %s\n", rtcFound ? "ok" : "FEHLT",
+    Serial.printf_P(PSTR("DS3231 %s, Gestensensor %s\n"), rtcFound ? "ok" : "FEHLT",
                   apdsFound ? "ok" : "FEHLT");
 }
 
@@ -114,7 +116,7 @@ bool httpGet(const __FlashStringHelper* url, Parse parse) {
   const int status = http.GET();
   const bool ok = status == HTTP_CODE_OK && parse(http.getStream());
   http.end();
-  if (!ok) Serial.printf("Wetterabruf fehlgeschlagen, HTTP %d\n", status);
+  if (!ok) Serial.printf_P(PSTR("Wetterabruf fehlgeschlagen, HTTP %d\n"), status);
   return ok;
 }
 
@@ -132,7 +134,7 @@ bool fetchWeather() {
       return w.visibility >= 0;
     });
   weather = w;
-  Serial.printf("Wetter: %d Grad, Code %d, Sicht %d m, Hinweis %d (Code %d)\n", w.temperature, w.code,
+  Serial.printf_P(PSTR("Wetter: %d Grad, Code %d, Sicht %d m, Hinweis %d (Code %d)\n"), w.temperature, w.code,
                 int(w.visibility), w.hint, w.hintCode);
   return true;
 }
@@ -140,7 +142,8 @@ bool fetchWeather() {
 void updateWeather() {
   const uint32_t now = millis();
   if (int32_t(now - nextWeatherMs) < 0 || WiFi.status() != WL_CONNECTED || !timeValid()) return;
-  if (turningOff || timeFade.active() || weatherFade.active() || detector.active() || offsetNow != (showWeather ? N : 0)) return;   // Wischen nicht stören
+  if (turningOff || timeFade.active() || weatherFade.active()) return;   // Übergänge nicht stören
+  if (detector.active() || offsetNow != screen * N) return;              // Wischen auch nicht
   const bool ok = fetchWeather();
   if (ok) { haveWeather = true; weatherMs = millis(); }
   nextWeatherMs = millis() + (ok ? WEATHER_INTERVAL_MIN * 60000UL : 60000UL);
@@ -150,7 +153,7 @@ void updateWeather() {
 // ---------- Gesten ----------
 void handleGesture(Gesture g) {
   if (g != Gesture::None || detector.finished)   // eine Zeile je Bewegung, auch wenn nichts erkannt wurde
-    Serial.printf("Geste: %s%s%s | %u ms, %d Werte, Pegel %d (Ruhe %d), x=%.1f y=%.1f\n", gestureName(g),
+    Serial.printf_P(PSTR("Geste: %s%s%s | %u ms, %d Werte, Pegel %d (Ruhe %d), x=%.1f y=%.1f\n"), gestureName(g),
                   *detector.note ? ", " : "", detector.note, unsigned(detector.duration), detector.count,
                   detector.peak, detector.base, detector.x, detector.y);
   if (g == Gesture::None) return;
@@ -160,18 +163,18 @@ void handleGesture(Gesture g) {
         if (direction(detector.x, detector.y, rot) == Gesture::Left &&
             direction(detector.x, detector.y, (rot + 180) % 360) == Gesture::Right &&
             max(fabsf(detector.x), fabsf(detector.y)) == fabsf(rot % 180 ? detector.y : detector.x))
-          Serial.printf("  War das von rechts nach links? Dann GESTURE_ROTATION %d\n", rot);
+          Serial.printf_P(PSTR("  War das von rechts nach links? Dann GESTURE_ROTATION %d\n"), rot);
     return;
   }
   if (turningOff) return;        // erst fertig ausschalten
   if (g == Gesture::Near) power.on = !power.on;   // gilt bis zum nächsten Schaltpunkt
-  const bool toWeather = g == Gesture::Left, toTime = g == Gesture::Right;
-  if (power.on && ((toWeather && !showWeather) || (toTime && showWeather))) {
-    showWeather = toWeather;
-    offsetFrom = offsetNow;
-    swipeStart = millis();
-    if (toWeather) pageStart = swipeStart;
-  }
+  if (!power.on) return;
+  const int next = constrain(screen + (g == Gesture::Left) - (g == Gesture::Right), TIME, MOON);
+  if (next == screen) return;
+  screen = next;
+  offsetFrom = offsetNow;
+  swipeStart = millis();
+  if (screen == WEATHER) pageStart = swipeStart;
 }
 
 void updateGestures() {
@@ -198,16 +201,35 @@ void updateBrightness() {
   last = now;
 }
 
-void showFrame(float scale) {
-  scale = limitScale(frame, scale);
-  for (int r = 0; r < N; r++)
-    for (int c = 0; c < N; c++) {
-      const Rgb& p = frame.px[r][c];
+// scale: Helligkeit je Spalte, weil beim Wischen zwei Screens zugleich zu sehen sind
+void showFrame(const Frame& f, const float scale[N]) {
+  const float limit = limitFactor(f, scale);
+  for (int c = 0; c < N; c++) {
+    const float k = scale[c] * limit;
+    for (int r = 0; r < N; r++) {
+      const Rgb& p = f.px[r][c];
       const bool black = !(p.r | p.g | p.b);
       strip.SetPixelColor(ledIndex(r, c), black ? RgbColor(0) :
-                          RgbColor(uint8_t(p.r * scale), uint8_t(p.g * scale), uint8_t(p.b * scale)));
+                          RgbColor(uint8_t(p.r * k), uint8_t(p.g * k), uint8_t(p.b * k)));
     }
+  }
   strip.Show();
+}
+
+// Zeichnet den Mond nur neu, wenn sich etwas geändert haben kann
+void updateMoon(float scale, bool haveTime) {
+  static uint32_t last = 0;
+  static int lastDark = -1;
+  const int dark = haveTime ? moonDark(scale) : 0;
+  if (dark == lastDark && millis() - last < 60000) return;
+  last = millis();
+  lastDark = dark;
+  if (haveTime) {
+    drawMoon(moonFrame, moonAge(time(nullptr)), dark);
+  } else {
+    moonFrame.clear();
+    drawNoData(moonFrame);
+  }
 }
 
 void drawWeather(Frame& f, bool hintPage) {
@@ -250,35 +272,42 @@ void render() {
 
   // Nur sichtbare Änderungen überblenden
   const bool off = !power.on || fade == 0;
-  timeFade.apply(timeFrame, now, off || !haveTime || offsetNow == N);
-  weatherFade.apply(weatherFrame, now, off || offsetNow == 0);
+  timeFade.apply(timeFrame, now, off || !haveTime || offsetNow >= N);
+  weatherFade.apply(weatherFrame, now, off || offsetNow == 0 || offsetNow == MOON * N);
+  const float moonScale = min(brightness, MOON_MAX);
+  updateMoon(moonScale, haveTime);
 
-  const int target = showWeather ? N : 0;
+  const int target = screen * N;
   if (offsetNow != target) {
-    float p = float(now - swipeStart) / SWIPE_MS;
+    const float p = float(now - swipeStart) / SWIPE_MS;
     if (p >= 1) offsetNow = target;
     else offsetNow = offsetFrom + int(lroundf((target - offsetFrom) * p));
   }
-  compose(frame, timeFrame, weatherFrame, offsetNow);
 
+  const float scales[SCREENS] = {brightness, weatherScale, moonScale};
+  float column[N];
   if (power.on) {
     turningOff = false;
     fade = min(fade + dt * 2, 1.0f);              // in einer halben Sekunde einblenden
-    lastFrame = frame;
-    const float scale = brightness + (weatherScale - brightness) * offsetNow / N;
-    showFrame(scale * fade);
+    const Frame* const screens[SCREENS] = {&timeFrame, &weatherFrame, &moonFrame};
+    compose(frame, screens, offsetNow);
+    for (int c = 0; c < N; c++) column[c] = scales[(c + offsetNow) / N] * fade;
+    showFrame(frame, column);
     return;
   }
   if (fade > 0) {                                 // gerade ausgeschaltet
     turningOff = true;
     offStart = now;
-    offLevel = fade;
+    offImage = scales[screen] * fade;
+    offFlash = min(brightness * fade * 1.5f, 1.0f);   // Blitz etwas heller als die Anzeige
     fade = 0;
   }
   const float p = turningOff ? float(now - offStart) / OFF_MS : 1.0f;
   if (p >= 1) turningOff = false;
-  const float level = crtOff(frame, lastFrame, p);
-  showFrame(min(brightness * offLevel * level, 1.0f));
+  Frame& out = timeFrame;                         // wird nicht gebraucht, solange die Uhr aus ist
+  const float scale = crtOff(out, frame, p, offImage, offFlash);
+  for (float& c : column) c = scale;
+  showFrame(out, column);
 }
 
 // ---------- Testmodus ----------
@@ -301,7 +330,8 @@ void runTest() {
   const time_t t = time(nullptr);
   struct tm lt;
   localtime_r(&t, &lt);
-  Serial.printf("Licht %4d | Gesten-Ruhepegel %d | DS3231 %s | Gestensensor %s | WLAN %s | %02d:%02d:%02d %s\n", lightRaw, detector.base,
+  Serial.printf_P(PSTR("Licht %4d | Speicher frei %u | Mond %.1f Tage | Gesten-Ruhepegel %d | DS3231 %s | Gestensensor %s | WLAN %s | %02d:%02d:%02d %s\n"), lightRaw, ESP.getFreeHeap(),
+                moonAge(t), detector.base,
                 rtcFound ? "ok" : "FEHLT", apdsFound ? "ok" : "FEHLT",
                 WiFi.status() == WL_CONNECTED ? "ok" : "nein", lt.tm_hour, lt.tm_min, lt.tm_sec,
                 timeValid() ? "" : "(Zeit ungueltig)");

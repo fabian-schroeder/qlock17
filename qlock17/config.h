@@ -51,6 +51,11 @@ enum Run { WAAGERECHT, SENKRECHT };
 #define FOG_MAX_M           1000  // ... und darunter NEBEL
 #define WEATHER_PAGE_MS     5000  // Wechsel zwischen jetzt und möglich
 
+// ---------- Mond ----------
+#define MOON_MAX  0.08f           // höchste Helligkeit je LED. Bei Vollmond leuchten 225 LEDs,
+                                  // kleiner stellen, falls einzelne LEDs gelblich werden
+#define MOON_DARK 0.10f           // dunkle Seite im Verhältnis zur hellen
+
 // ---------- Gesten ----------
 #define GESTURE_ROTATION   0      // 0, 90, 180, 270: Einbaulage, siehe Testmodus
 #define GESTURE_SWIPE_MIN  3      // Mindest-Versatz beim Wischen in Prozent, kleiner = empfindlicher
